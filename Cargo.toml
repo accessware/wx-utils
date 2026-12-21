@@ -23,8 +23,8 @@ async-task = { version = "4.8.0", optional = true }
 key-chord = { version = "0.2.2", optional = true }
 live-region = { version = "0.3.3", optional = true }
 patois = "0.3.3"
-tokio = { version = "1.54.2", optional = true, default-features = false, features = ["rt-multi-thread", "sync", "time"] }
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+tokio = { version = "1.55.0", optional = true, default-features = false, features = ["rt-multi-thread", "sync", "time"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 wxdragon = { version = "0.9.25", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
