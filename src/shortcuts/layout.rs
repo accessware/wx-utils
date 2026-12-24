@@ -13,7 +13,6 @@ use std::borrow::Cow;
 use super::KeyChord;
 
 /// The punctuation a US keyboard types without Shift, by the PC scan code of its key.
-#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 const US_PUNCTUATION: [(u16, char); 11] = [
 	(0x0C, '-'),
 	(0x0D, '='),

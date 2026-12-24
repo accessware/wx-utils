@@ -267,11 +267,10 @@ fn fallback_punctuation_chord(
 	Some(KeyChord::new(ctrl, alt, shift, us.to_string()))
 }
 
-#[cfg(test)]
+#[cfg(all(windows, test))]
 mod tests {
 	use super::*;
 
-	#[cfg(windows)]
 	#[test]
 	fn captures_layout_punctuation_by_us_place() {
 		let scan_semicolon = 1 | (0x27 << 16);
