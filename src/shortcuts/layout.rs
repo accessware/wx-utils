@@ -342,7 +342,8 @@ mod tests {
 		assert_eq!(key_name_with("-", german), "ß");
 		assert_eq!(key_name_with("=", german), "´");
 		assert_eq!(key_name_with("\\", german), "#");
-		assert_eq!(display_chord_with(&KeyChord::new(true, false, false, "'"), german), "Ctrl+Ä");
+		let ctrl_a_umlaut = if cfg!(target_os = "macos") { "Cmd+Ä" } else { "Ctrl+Ä" };
+		assert_eq!(display_chord_with(&KeyChord::new(true, false, false, "'"), german), ctrl_a_umlaut);
 		assert_eq!(display_chord_with(&KeyChord::new(false, false, true, ";"), german), "Shift+Ö");
 		assert_eq!(display_chord_with(&KeyChord::new(false, false, false, "'"), german), "Ä");
 		// On French AZERTY, M at the US `;` position matches directly rather than as `;`.
