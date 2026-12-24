@@ -1,11 +1,15 @@
 //! The Set Shortcut dialog: a modifier row plus a field that captures whatever key you press.
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+	borrow::Cow,
+	cell::{Cell, RefCell},
+	rc::Rc,
+};
 
 use patois::t;
 use wxdragon::prelude::*;
 
-use super::KeyChord;
+use super::{KeyChord, layout};
 use crate::{build_ok_cancel_buttons_on, dialog_padding};
 
 /// Modal return code for the Clear button, telling [`prompt_for_key_chord`] the user wants the
@@ -36,6 +40,7 @@ pub(super) fn prompt_for_key_chord(
 	action_name: &str,
 	initial: Option<&KeyChord>,
 	allow_win: bool,
+	use_layout_names: bool,
 ) -> Option<Option<KeyChord>> {
 	// TRANSLATORS: Title of the Set Shortcut dialog. The {} placeholder is replaced with the action's display name.
 	let title = t("Set Shortcut for {}").replace("{}", action_name);
@@ -104,8 +109,10 @@ pub(super) fn prompt_for_key_chord(
 	let key_text_ctrl = TextCtrl::builder(&panel)
 		.with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly | TextCtrlStyle::DontWrap)
 		.build();
+	// Keep the canonical stored key separate from the layout-localized label shown in the field.
+	let current_key = Rc::new(RefCell::new(initial.map_or_else(String::new, |chord| chord.key.clone())));
 	if let Some(chord) = initial {
-		key_text_ctrl.set_value(&chord.key);
+		key_text_ctrl.set_value(&key_label_text(&chord.key, use_layout_names));
 	}
 	let key_sizer = BoxSizer::builder(Orientation::Horizontal).build();
 	key_sizer.add(&key_label, 0, SizerFlag::AlignCenterVertical | SizerFlag::Right, padding);
@@ -119,22 +126,28 @@ pub(super) fn prompt_for_key_chord(
 	// TRANSLATORS: Placeholder shown in the Set Shortcut dialog before any key combination has been captured
 	let preview_label = StaticText::builder(&panel).with_label(&t("Detected: (none)")).build();
 	main_sizer.add(&preview_label, 0, SizerFlag::Expand | SizerFlag::All, padding);
-	let current_shortcut_text = move || {
-		let key = key_text_ctrl.get_value();
-		let trimmed = key.trim().to_string();
-		if trimmed.is_empty() {
-			None
-		} else {
-			let chord = KeyChord::new(ctrl_cb.get_value(), alt_cb.get_value(), shift_cb.get_value(), &trimmed)
-				.with_win(win_cb.get_value());
-			Some(chord.to_display_string())
+	let current_shortcut_text = {
+		let current_key = current_key.clone();
+		move || {
+			let key = current_key.borrow();
+			let trimmed = key.trim();
+			if trimmed.is_empty() {
+				None
+			} else {
+				let chord = KeyChord::new(ctrl_cb.get_value(), alt_cb.get_value(), shift_cb.get_value(), trimmed)
+					.with_win(win_cb.get_value());
+				Some(if use_layout_names { layout::display_chord(&chord) } else { chord.to_display_string() })
+			}
 		}
 	};
-	let refresh_preview_label = move || {
-		// TRANSLATORS: Preview text in the Set Shortcut dialog showing the key combination captured so far. The {} placeholder is replaced with the shortcut, for example "Ctrl+Shift+K".
-		let text =
-			current_shortcut_text().map_or_else(|| t("Detected: (none)"), |s| t("Detected: {}").replace("{}", &s));
-		preview_label.set_label(&text);
+	let refresh_preview_label = {
+		let current_shortcut_text = current_shortcut_text.clone();
+		move || {
+			// TRANSLATORS: Preview text in the Set Shortcut dialog showing the key combination captured so far. The {} placeholder is replaced with the shortcut, for example "Ctrl+Shift+K".
+			let text =
+				current_shortcut_text().map_or_else(|| t("Detected: (none)"), |s| t("Detected: {}").replace("{}", &s));
+			preview_label.set_label(&text);
+		}
 	};
 	refresh_preview_label();
 	let update_preview = move || {
@@ -144,35 +157,50 @@ pub(super) fn prompt_for_key_chord(
 			current_shortcut_text().map_or_else(|| t("No key detected"), |s| t("Detected: {}").replace("{}", &s));
 		live_region::announce(live_region_label, &announce_text);
 	};
-	let update_preview_key = update_preview;
+	let update_preview = Rc::new(update_preview);
+	let update_preview_key = update_preview.clone();
 	let raw_ctrl_key = raw_ctrl.clone();
+	let current_key_on_press = current_key.clone();
 	key_text_ctrl.on_key_down(move |event| {
 		if let WindowEventData::Keyboard(ref key_event) = event
 			&& let Some(k) = key_event.get_key_code()
 			&& !RESERVED_KEYS.contains(&k)
 			&& let Some(parsed) =
 				KeyChord::from_key_code(k, key_event.control_down(), key_event.alt_down(), key_event.shift_down())
-		{
+					.or_else(|| {
+						use_layout_names
+							.then(|| {
+								fallback_punctuation_chord(
+									k,
+									key_event.control_down(),
+									key_event.alt_down(),
+									key_event.shift_down(),
+									key_event.get_raw_key_flags(),
+								)
+							})
+							.flatten()
+					}) {
 			raw_ctrl_key.set(false);
 			ctrl_cb.set_value(parsed.ctrl);
 			alt_cb.set_value(parsed.alt);
 			shift_cb.set_value(parsed.shift);
-			key_text_ctrl.set_value(&parsed.key);
+			current_key_on_press.borrow_mut().clone_from(&parsed.key);
+			key_text_ctrl.set_value(&key_label_text(&parsed.key, use_layout_names));
 			update_preview_key();
 			event.skip(false);
 			return;
 		}
 		event.skip(true);
 	});
-	let update_preview_ctrl = update_preview;
+	let update_preview_ctrl = update_preview.clone();
 	let raw_ctrl_toggle = raw_ctrl.clone();
 	ctrl_cb.on_toggled(move |_| {
 		raw_ctrl_toggle.set(false);
 		update_preview_ctrl();
 	});
-	let update_preview_alt = update_preview;
+	let update_preview_alt = update_preview.clone();
 	alt_cb.on_toggled(move |_| update_preview_alt());
-	let update_preview_shift = update_preview;
+	let update_preview_shift = update_preview.clone();
 	shift_cb.on_toggled(move |_| update_preview_shift());
 	let update_preview_win = update_preview;
 	win_cb.on_toggled(move |_| update_preview_win());
@@ -208,7 +236,7 @@ pub(super) fn prompt_for_key_chord(
 	if res != ID_OK {
 		return None;
 	}
-	let key_text = key_text_ctrl.get_value();
+	let key_text = current_key.borrow();
 	let trimmed = key_text.trim();
 	if trimmed.is_empty() {
 		return Some(None);
@@ -219,4 +247,39 @@ pub(super) fn prompt_for_key_chord(
 		KeyChord::new(ctrl_cb.get_value(), alt_cb.get_value(), shift_cb.get_value(), trimmed)
 	};
 	Some(Some(chord.with_win(win_cb.get_value())))
+}
+
+fn key_label_text(key: &str, use_layout_names: bool) -> Cow<'_, str> {
+	if use_layout_names { layout::display_key_name(key) } else { Cow::Borrowed(key) }
+}
+
+fn fallback_punctuation_chord(
+	key_code: i32,
+	ctrl: bool,
+	alt: bool,
+	shift: bool,
+	raw_key_flags: Option<u32>,
+) -> Option<KeyChord> {
+	if u8::try_from(key_code).is_ok_and(|key| key.is_ascii_alphanumeric()) {
+		return None;
+	}
+	let us = layout::us_punctuation_at(raw_key_flags?)?;
+	Some(KeyChord::new(ctrl, alt, shift, us.to_string()))
+}
+
+#[cfg(all(windows, test))]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn captures_layout_punctuation_by_us_place() {
+		let scan_semicolon = 1 | (0x27 << 16);
+		let o_umlaut = i32::from(b'\xD6');
+		assert_eq!(
+			fallback_punctuation_chord(o_umlaut, true, false, false, Some(scan_semicolon)),
+			Some(KeyChord::new(true, false, false, ";"))
+		);
+		assert_eq!(fallback_punctuation_chord(i32::from(b'M'), true, false, false, Some(scan_semicolon)), None);
+		assert_eq!(fallback_punctuation_chord(o_umlaut, true, false, false, None), None);
+	}
 }

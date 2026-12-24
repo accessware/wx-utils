@@ -39,7 +39,7 @@ mod capture;
 mod layout;
 
 pub use key_chord::KeyChord;
-pub use layout::us_punctuation_at;
+pub use layout::{display_chord, display_key_name, us_punctuation_at};
 
 /// When a tab's shortcuts are active, which is what decides whether two bindings can collide:
 /// two chords only conflict if their tabs can be active at the same time.
@@ -238,8 +238,14 @@ fn build_tab<M: ShortcutModel + 'static>(
 				let model = state.borrow();
 				(model.action_name(action), model.chord(tab, action))
 			};
-			let is_global = state.borrow().tab_scope(tab) == TabScope::Global;
-			let Some(result) = capture::prompt_for_key_chord(&parent, &name, current_chord.as_ref(), is_global) else {
+			let (is_global, use_layout_names) = {
+				let model = state.borrow();
+				let is_global = model.tab_scope(tab) == TabScope::Global;
+				(is_global, !is_global && model.matches_by_place())
+			};
+			let Some(result) =
+				capture::prompt_for_key_chord(&parent, &name, current_chord.as_ref(), is_global, use_layout_names)
+			else {
 				return;
 			};
 			if let Some(new_chord) = &result {
@@ -257,9 +263,10 @@ fn build_tab<M: ShortcutModel + 'static>(
 				}
 				let conflict = find_conflict(&*state.borrow(), tab, action, new_chord);
 				if let Some((other_tab, other_action)) = conflict {
+					let chord_display = format_chord(new_chord, use_layout_names);
 					// TRANSLATORS: the three {} are, in order: the key chord, the action it's currently assigned to, and the action being (re)assigned to it
 					let msg = t("'{}' is already assigned to '{}'. Reassign it to '{}'?")
-						.replacen("{}", &new_chord.to_display_string(), 1)
+						.replacen("{}", &chord_display, 1)
 						.replacen("{}", &state.borrow().action_name(other_action), 1)
 						.replacen("{}", &name, 1);
 					// TRANSLATORS: Title of the dialog warning that a shortcut is already taken
@@ -323,13 +330,18 @@ fn build_tab<M: ShortcutModel + 'static>(
 	panel
 }
 
+fn format_chord(chord: &KeyChord, use_layout_names: bool) -> String {
+	if use_layout_names { layout::display_chord(chord) } else { chord.to_display_string() }
+}
+
 fn format_list_item<M: ShortcutModel>(model: &M, tab: usize, action: M::Action) -> String {
-	// TRANSLATORS: Shown in the Customize Keyboard Shortcuts list in place of a key combination when an action has no shortcut assigned
 	let chord = model.chord(tab, action);
-	let chord_str = chord.as_ref().map_or_else(|| t("None"), KeyChord::to_display_string);
-	// A global hotkey is registered through the key `VkKeyScan` names instead, so it is left alone.
-	let stranded = model.tab_scope(tab) != TabScope::Global
-		&& chord.as_ref().is_some_and(|c| !layout::is_typable(c, model.matches_by_place()));
+	// A global hotkey is registered through the key `VkKeyScan` names instead, so it keeps its literal key name.
+	let is_global = model.tab_scope(tab) == TabScope::Global;
+	let use_layout_names = !is_global && model.matches_by_place();
+	// TRANSLATORS: Shown in the Customize Keyboard Shortcuts list in place of a key combination when an action has no shortcut assigned
+	let chord_str = chord.as_ref().map_or_else(|| t("None"), |c| format_chord(c, use_layout_names));
+	let stranded = !is_global && chord.as_ref().is_some_and(|c| !layout::is_typable(c, model.matches_by_place()));
 	let chord_str = if stranded {
 		// TRANSLATORS: A shortcut in the Customize Keyboard Shortcuts list whose key is not on the keyboard layout in use, so it cannot be pressed. The {} placeholder is replaced with the shortcut, for example "Ctrl+;".
 		t("{} (not on this keyboard layout)").replace("{}", &chord_str)

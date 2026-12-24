@@ -1,14 +1,18 @@
-//! Whether the keyboard layout in use can press a chord at all, and which US key a key sits on.
+//! Whether the keyboard layout in use can press a chord at all, which US key a key sits on, and
+//! what key name the active layout shows for a US punctuation key.
 //!
 //! A chord names a key by the character it types without Shift. A punctuation character can live
 //! anywhere on another layout, or only behind Shift, as `;` does on a Finnish keyboard; a chord on
 //! it then matches no key event, and the list says so rather than showing a shortcut that does
-//! nothing. An app can instead match such a chord by the key's place, with [`us_punctuation_at`].
+//! nothing. An app can instead match such a chord by the key's place, with [`us_punctuation_at`],
+//! and display the key the user's layout puts there with [`display_chord`] or
+//! [`display_key_name`].
+
+use std::borrow::Cow;
 
 use super::KeyChord;
 
 /// The punctuation a US keyboard types without Shift, by the PC scan code of its key.
-#[cfg(any(windows, all(unix, not(target_os = "macos")), test))]
 const US_PUNCTUATION: [(u16, char); 11] = [
 	(0x0C, '-'),
 	(0x0D, '='),
@@ -22,6 +26,30 @@ const US_PUNCTUATION: [(u16, char); 11] = [
 	(0x34, '.'),
 	(0x35, '/'),
 ];
+
+/// The keys wxMSW reports by the character they type rather than by a fixed key code.
+#[cfg(windows)]
+const OEM_KEYS: [u16; 13] = {
+	use windows::Win32::UI::Input::KeyboardAndMouse::{
+		VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_8, VK_OEM_102, VK_OEM_COMMA,
+		VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
+	};
+	[
+		VK_OEM_1.0,
+		VK_OEM_PLUS.0,
+		VK_OEM_COMMA.0,
+		VK_OEM_MINUS.0,
+		VK_OEM_PERIOD.0,
+		VK_OEM_2.0,
+		VK_OEM_3.0,
+		VK_OEM_4.0,
+		VK_OEM_5.0,
+		VK_OEM_6.0,
+		VK_OEM_7.0,
+		VK_OEM_8.0,
+		VK_OEM_102.0,
+	]
+};
 
 /// Linux numbers keys by their evdev code plus 8, and evdev codes are PC scan codes for these keys.
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -76,32 +104,118 @@ fn is_us_punctuation(chord: &KeyChord) -> bool {
 	matches!((chars.next(), chars.next()), (Some(ch), None) if US_PUNCTUATION.iter().any(|&(_, us)| us == ch))
 }
 
+/// The key name to show on the active keyboard layout for a US punctuation key.
+///
+/// Returns `key` unchanged for letters, digits, named keys, non-US punctuation, any punctuation
+/// key the active layout already types unshifted (since direct matches win over
+/// [`us_punctuation_at`] fallbacks), and any US position holding an ASCII letter or digit (since
+/// fallbacks never override those). On non-Windows platforms this currently returns `key`
+/// unchanged.
+#[must_use]
+pub fn display_key_name(key: &str) -> Cow<'_, str> {
+	key_name_with(key, layout_char)
+}
+
+/// Formats `chord` for display with its US punctuation key replaced by the character the active
+/// keyboard layout puts at that key's place.
+///
+/// Uses the same rules as [`display_key_name`]; modifiers follow
+/// [`KeyChord::to_display_string`].
+#[must_use]
+pub fn display_chord(chord: &KeyChord) -> String {
+	display_chord_with(chord, layout_char)
+}
+
+fn display_chord_with(chord: &KeyChord, layout_char: impl FnMut(char) -> Option<char>) -> String {
+	let displayed = chord.to_display_string();
+	let key_label = key_name_with(&chord.key, layout_char);
+	if key_label == chord.key {
+		displayed
+	} else {
+		displayed.strip_suffix(&chord.key).map_or_else(|| displayed.clone(), |prefix| format!("{prefix}{key_label}"))
+	}
+}
+
+fn key_name_with(key: &str, mut layout_char: impl FnMut(char) -> Option<char>) -> Cow<'_, str> {
+	let mut chars = key.chars();
+	let (Some(us), None) = (chars.next(), chars.next()) else {
+		return Cow::Borrowed(key);
+	};
+	if !US_PUNCTUATION.iter().any(|&(_, punctuation)| punctuation == us) {
+		return Cow::Borrowed(key);
+	}
+	let Some(mapped) = layout_char(us) else {
+		return Cow::Borrowed(key);
+	};
+	if mapped.is_control() || mapped.is_whitespace() || mapped.is_ascii_alphanumeric() || mapped == us {
+		return Cow::Borrowed(key);
+	}
+	Cow::Owned(uppercase_key(mapped).to_string())
+}
+
+/// Uppercase single letters while keeping multi-character uppercase mappings (such as `ß`) intact.
+fn uppercase_key(ch: char) -> char {
+	if !ch.is_alphabetic() {
+		return ch;
+	}
+	let mut upper = ch.to_uppercase();
+	match (upper.next(), upper.next()) {
+		(Some(upper), None) => upper,
+		_ => ch,
+	}
+}
+
+#[cfg(windows)]
+fn layout_char(us: char) -> Option<char> {
+	use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+	let hkl = unsafe { GetKeyboardLayout(0) };
+	if hkl.0.is_null() {
+		return None;
+	}
+	layout_char_for_hkl(us, hkl)
+}
+
+#[cfg(windows)]
+fn layout_char_for_hkl(us: char, hkl: windows::Win32::UI::Input::KeyboardAndMouse::HKL) -> Option<char> {
+	use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MAPVK_VSC_TO_VK_EX, MapVirtualKeyExW};
+	let scan = US_PUNCTUATION.iter().find(|&&(_, punctuation)| punctuation == us).map(|&(scan, _)| scan)?;
+	// Direct character matches win over US scan-code fallbacks when keys are pressed.
+	let has_direct_oem = OEM_KEYS.into_iter().any(|vk| {
+		let mapped = unsafe { MapVirtualKeyExW(u32::from(vk), MAPVK_VK_TO_CHAR, Some(hkl)) };
+		mapped != 0
+			&& mapped & 0x8000_0000 == 0
+			&& mapped <= 0xFF
+			&& u8::try_from(mapped).ok().map(char::from) == Some(us)
+	});
+	if has_direct_oem {
+		return Some(us);
+	}
+	unsafe {
+		let vk = MapVirtualKeyExW(u32::from(scan), MAPVK_VSC_TO_VK_EX, Some(hkl));
+		if vk == 0 {
+			return None;
+		}
+		let mapped = MapVirtualKeyExW(vk, MAPVK_VK_TO_CHAR, Some(hkl));
+		if mapped == 0 {
+			return None;
+		}
+		// Bit 31 marks a dead key; the character printed on the key cap is in the low bits.
+		char::from_u32(mapped & 0x7FFF_FFFF).filter(|ch| !ch.is_control())
+	}
+}
+
+#[cfg(not(windows))]
+const fn layout_char(_us: char) -> Option<char> {
+	None
+}
+
 /// Whether some key on the current layout reports `chord`'s key, so pressing it with the chord's
 /// modifiers can match. Only punctuation is checked; letters, digits and named keys are always
 /// there. With `by_place`, the app also matches by [`us_punctuation_at`], so US punctuation is
 /// always there too.
 #[cfg(windows)]
 pub(super) fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
-	use windows::Win32::UI::Input::KeyboardAndMouse::{
-		MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MapVirtualKeyW, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6,
-		VK_OEM_7, VK_OEM_8, VK_OEM_102, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
-	};
-	// The keys wxMSW reports by the character they type rather than by a fixed key code.
-	const OEM_KEYS: [u16; 13] = [
-		VK_OEM_1.0,
-		VK_OEM_PLUS.0,
-		VK_OEM_COMMA.0,
-		VK_OEM_MINUS.0,
-		VK_OEM_PERIOD.0,
-		VK_OEM_2.0,
-		VK_OEM_3.0,
-		VK_OEM_4.0,
-		VK_OEM_5.0,
-		VK_OEM_6.0,
-		VK_OEM_7.0,
-		VK_OEM_8.0,
-		VK_OEM_102.0,
-	];
+	use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MapVirtualKeyW};
 	if !is_punctuation(chord) || (by_place && is_us_punctuation(chord)) {
 		return true;
 	}
@@ -211,5 +325,91 @@ mod tests {
 		assert!(is_us_punctuation(&KeyChord::new(false, false, true, ",")));
 		assert!(!is_us_punctuation(&KeyChord::new(true, false, false, ":")));
 		assert!(!is_us_punctuation(&KeyChord::new(true, false, false, "F5")));
+	}
+
+	#[test]
+	fn display_key_and_chord_map_us_punctuation_through_the_active_layout() {
+		let german = |ch: char| match ch {
+			';' => Some('ö'),
+			'\'' => Some('ä'),
+			'-' => Some('ß'),
+			'=' => Some('´'),
+			'\\' => Some('#'),
+			_ => Some(ch),
+		};
+		assert_eq!(key_name_with("'", german), "Ä");
+		assert_eq!(key_name_with(";", german), "Ö");
+		assert_eq!(key_name_with("-", german), "ß");
+		assert_eq!(key_name_with("=", german), "´");
+		assert_eq!(key_name_with("\\", german), "#");
+		let ctrl_a_umlaut = if cfg!(target_os = "macos") { "Cmd+Ä" } else { "Ctrl+Ä" };
+		assert_eq!(display_chord_with(&KeyChord::new(true, false, false, "'"), german), ctrl_a_umlaut);
+		assert_eq!(display_chord_with(&KeyChord::new(false, false, true, ";"), german), "Shift+Ö");
+		assert_eq!(display_chord_with(&KeyChord::new(false, false, false, "'"), german), "Ä");
+		// On French AZERTY, M at the US `;` position matches directly rather than as `;`.
+		assert_eq!(key_name_with(";", |_| Some('M')), ";");
+		assert_eq!(key_name_with("`", |_| Some('0')), "`");
+		assert_eq!(key_name_with("'", |_| None), "'");
+		assert_eq!(key_name_with("'", |_| Some('\n')), "'");
+		assert_eq!(key_name_with("'", |_| Some(' ')), "'");
+		assert_eq!(key_name_with("K", |_| Some('Л')), "K");
+		assert_eq!(key_name_with("F5", |_| Some('Л')), "F5");
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_layouts_show_the_key_that_triggers_each_punctuation_shortcut() {
+		use windows::{
+			Win32::UI::Input::KeyboardAndMouse::{
+				GetKeyboardLayout, HKL, KLF_NOTELLSHELL, LoadKeyboardLayoutW, UnloadKeyboardLayout,
+			},
+			core::PCWSTR,
+		};
+		let orig = unsafe { GetKeyboardLayout(0) };
+		let with_layout = |klid: &str, check: &dyn Fn(HKL)| {
+			let wide: Vec<u16> = klid.encode_utf16().chain(std::iter::once(0)).collect();
+			let hkl = unsafe { LoadKeyboardLayoutW(PCWSTR(wide.as_ptr()), KLF_NOTELLSHELL) }.unwrap();
+			check(hkl);
+			if hkl != orig {
+				let _ = unsafe { UnloadKeyboardLayout(hkl) };
+			}
+		};
+		with_layout("00000409", &|hkl| {
+			assert_eq!(key_name_with("'", |ch| layout_char_for_hkl(ch, hkl)), "'");
+			assert_eq!(key_name_with(";", |ch| layout_char_for_hkl(ch, hkl)), ";");
+		});
+		with_layout("00000407", &|hkl| {
+			assert_eq!(key_name_with("'", |ch| layout_char_for_hkl(ch, hkl)), "Ä");
+			assert_eq!(key_name_with(";", |ch| layout_char_for_hkl(ch, hkl)), "Ö");
+			assert_eq!(key_name_with("[", |ch| layout_char_for_hkl(ch, hkl)), "Ü");
+			assert_eq!(key_name_with("]", |ch| layout_char_for_hkl(ch, hkl)), "+");
+			assert_eq!(key_name_with("\\", |ch| layout_char_for_hkl(ch, hkl)), "#");
+			assert_eq!(key_name_with("/", |ch| layout_char_for_hkl(ch, hkl)), "-");
+			assert_eq!(key_name_with(",", |ch| layout_char_for_hkl(ch, hkl)), ",");
+			assert_eq!(key_name_with(".", |ch| layout_char_for_hkl(ch, hkl)), ".");
+			assert_eq!(key_name_with("-", |ch| layout_char_for_hkl(ch, hkl)), "-");
+			assert_eq!(key_name_with("=", |ch| layout_char_for_hkl(ch, hkl)), "´");
+		});
+		with_layout("0000040E", &|hkl| {
+			assert_eq!(key_name_with(";", |ch| layout_char_for_hkl(ch, hkl)), "É");
+			assert_eq!(key_name_with("'", |ch| layout_char_for_hkl(ch, hkl)), "Á");
+			assert_eq!(key_name_with("`", |ch| layout_char_for_hkl(ch, hkl)), "`");
+		});
+		with_layout("0000040C", &|hkl| {
+			assert_eq!(key_name_with(";", |ch| layout_char_for_hkl(ch, hkl)), ";");
+			assert_eq!(key_name_with(",", |ch| layout_char_for_hkl(ch, hkl)), ",");
+			assert_eq!(key_name_with(".", |ch| layout_char_for_hkl(ch, hkl)), ":");
+			assert_eq!(key_name_with("'", |ch| layout_char_for_hkl(ch, hkl)), "Ù");
+		});
+		with_layout("0000040B", &|hkl| {
+			assert_eq!(key_name_with("'", |ch| layout_char_for_hkl(ch, hkl)), "'");
+			assert_eq!(key_name_with(";", |ch| layout_char_for_hkl(ch, hkl)), "Ö");
+		});
+		with_layout("00000419", &|hkl| {
+			assert_eq!(key_name_with(".", |ch| layout_char_for_hkl(ch, hkl)), ".");
+			assert_eq!(key_name_with(";", |ch| layout_char_for_hkl(ch, hkl)), "Ж");
+			assert_eq!(key_name_with("'", |ch| layout_char_for_hkl(ch, hkl)), "Э");
+			assert_eq!(key_name_with(",", |ch| layout_char_for_hkl(ch, hkl)), "Б");
+		});
 	}
 }
