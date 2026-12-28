@@ -13,6 +13,8 @@ use std::{cell::RefCell, rc::Rc};
 use patois::t;
 use wxdragon::prelude::*;
 
+mod handlers;
+
 const ID_SHOW_HIDE: i32 = ID_HIGHEST + 4900;
 const ID_EXIT: i32 = ID_HIGHEST + 4901;
 
@@ -214,11 +216,18 @@ impl Inner {
 		}
 	}
 
-	fn remove(&self) {
-		if let Some(mut menu) = self.menu.borrow_mut().take() {
-			menu.destroy_menu();
-			self.icon.destroy();
-		}
+	fn remove(self: &Rc<Self>) {
+		let Some(menu) = self.menu.borrow_mut().take() else {
+			return;
+		};
+		// Out of sight now, whenever it can be destroyed.
+		self.icon.remove_icon();
+		let inner = Rc::clone(self);
+		handlers::once_returned(move || {
+			inner.icon.destroy();
+			// After the icon, which has a pointer to it.
+			drop(menu);
+		});
 	}
 }
 
@@ -230,20 +239,20 @@ impl Tray {
 	}
 
 	/// What the menu's Exit does. It can be set after the icon is up, once whatever it closes
-	/// exists, and does nothing until it is.
+	/// exists, and does nothing until it is. It can close the frame.
 	pub fn on_exit(&self, exit: impl Fn() + 'static) {
 		*self.inner.exit.borrow_mut() = Some(Box::new(exit));
 	}
 
 	/// Takes the icon out of the notification area. It happens by itself when the frame closes,
-	/// and is safe to do more than once.
+	/// and is safe to do more than once, and from the icon's own click or menu.
 	pub fn remove(&self) {
 		self.inner.remove();
 	}
 
 	/// Takes the icon out of the notification area for now, to put back with
-	/// [`show`](Self::show), for an icon only shown while the app is hidden. Unlike
-	/// [`remove`](Self::remove), it's safe from the icon's own click or menu.
+	/// [`show`](Self::show), for an icon only shown while the app is hidden. It's safe from the
+	/// icon's own click or menu.
 	pub fn hide(&self) {
 		if self.menu_open() {
 			self.inner.icon.remove_icon();
@@ -344,12 +353,12 @@ impl TrayBuilder {
 		icon.on_menu(move |event| match event.get_id() {
 			ID_SHOW_HIDE => {
 				if let Some(show_hide) = &show_hide {
-					show_hide();
+					handlers::run(show_hide);
 				}
 			}
 			ID_EXIT => {
 				if let Some(exit) = &*menu_exit.borrow() {
-					exit();
+					handlers::run(exit);
 				}
 			}
 			_ => {}
@@ -358,13 +367,31 @@ impl TrayBuilder {
 			// Windows reports a click as the button coming up, and Linux only as it going down. A
 			// macOS status item has its menu, and no clicks.
 			#[cfg(windows)]
-			icon.on_left_up(move |_| click());
+			icon.on_left_up(move |_| handlers::run(&click));
 			#[cfg(target_os = "linux")]
-			icon.on_left_down(move |_| click());
+			icon.on_left_down(move |_| handlers::run(&click));
 			#[cfg(not(any(windows, target_os = "linux")))]
 			drop(click);
 		}
 		let inner = Rc::new(Inner { icon, menu: RefCell::new(Some(menu)), exit, name: self.name, picture: self.icon });
+		#[cfg(windows)]
+		{
+			// Shown from here rather than by wxDragon, so that closing the frame while the menu is
+			// open, as a timer can, counts as inside one of the icon's handlers too.
+			let clicked = Rc::downgrade(&inner);
+			inner.icon.on_right_up(move |event| {
+				// Or wxWidgets shows it as well.
+				event.event.skip(false);
+				let Some(inner) = clicked.upgrade().filter(|inner| inner.menu.borrow().is_some()) else {
+					return;
+				};
+				if let Some(mut menu) = inner.icon.get_popup_menu() {
+					handlers::run(|| {
+						inner.icon.popup_menu(&mut menu);
+					});
+				}
+			});
+		}
 		inner.show();
 		let closing = Rc::downgrade(&inner);
 		frame.on_close(move |event| {
