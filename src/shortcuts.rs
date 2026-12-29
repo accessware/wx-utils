@@ -138,6 +138,7 @@ pub fn prompt_for_shortcuts<M: ShortcutModel + 'static>(parent: &dyn WxWidget, i
 	let dialog = Dialog::builder(parent, &t("Customize Keyboard Shortcuts"))
 		.with_size(parent.from_dip_int(600), parent.from_dip_int(560))
 		.build();
+	let _destroy = crate::dialogs::DestroyOnDrop(dialog);
 	let padding = crate::dialog_padding(&dialog);
 	let notebook = Notebook::builder(&dialog).build();
 	for (index, label) in initial.tabs().iter().enumerate() {

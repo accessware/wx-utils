@@ -10,7 +10,7 @@ use patois::t;
 use wxdragon::prelude::*;
 
 use super::{KeyChord, layout};
-use crate::{build_ok_cancel_buttons_on, dialog_padding};
+use crate::{build_ok_cancel_buttons_on, dialog_padding, dialogs::DestroyOnDrop};
 
 /// Modal return code for the Clear button, telling [`prompt_for_key_chord`] the user wants the
 /// action unbound rather than canceled. Well above `wxID_HIGHEST` (5999) so it cannot collide
@@ -45,6 +45,7 @@ pub(super) fn prompt_for_key_chord(
 	// TRANSLATORS: Title of the Set Shortcut dialog. The {} placeholder is replaced with the action's display name.
 	let title = t("Set Shortcut for {}").replace("{}", action_name);
 	let dialog = Dialog::builder(parent, &title).with_size(parent.from_dip_int(400), parent.from_dip_int(260)).build();
+	let _destroy = DestroyOnDrop(dialog);
 	let padding = dialog_padding(&dialog);
 	let panel = Panel::builder(&dialog).build();
 	let main_sizer = BoxSizer::builder(Orientation::Vertical).build();

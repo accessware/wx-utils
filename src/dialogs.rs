@@ -14,6 +14,15 @@ pub fn dialog_padding(reference: &dyn WxWidget) -> i32 {
 	reference.from_dip_int(DIALOG_PADDING)
 }
 
+/// Destroys a dialog on every way out of the function that shows it. A [`Dialog`] is only a handle, so without this the window stays, hidden, for as long as its parent does.
+pub struct DestroyOnDrop(pub Dialog);
+
+impl Drop for DestroyOnDrop {
+	fn drop(&mut self) {
+		self.0.destroy();
+	}
+}
+
 /// Shows a modal error dialog, centred on `parent`.
 pub fn show_error(parent: &dyn WxWidget, message: impl Display, title: &str) {
 	show_message(parent, message, title, MessageDialogStyle::IconError);
@@ -177,6 +186,7 @@ pub fn bind_enter_confirms<W: WxEvtHandler>(dialog: &Dialog, ctrl: W) {
 #[must_use]
 pub fn confirm(parent: &dyn WxWidget, message: impl Display, title: &str) -> bool {
 	let dialog = Dialog::builder(parent, title).build();
+	let _destroy = DestroyOnDrop(dialog);
 	let padding = dialog_padding(&dialog);
 	let label = StaticText::builder(&dialog).with_label(&message.to_string()).build();
 	let (yes_button, no_button) = build_yes_no_buttons(&dialog);
@@ -205,6 +215,7 @@ pub enum Answer {
 #[must_use]
 pub fn ask(parent: &dyn WxWidget, message: impl Display, title: &str, yes_label: &str, no_label: &str) -> Answer {
 	let dialog = Dialog::builder(parent, title).build();
+	let _destroy = DestroyOnDrop(dialog);
 	let padding = dialog_padding(&dialog);
 	let label = StaticText::builder(&dialog).with_label(&message.to_string()).build();
 	let yes_button = Button::builder(&dialog).with_id(ID_YES).with_label(yes_label).build();
@@ -248,6 +259,7 @@ pub fn prompt_number(
 ) -> Option<i32> {
 	let max = max.max(min);
 	let dialog = Dialog::builder(parent, title).build();
+	let _destroy = DestroyOnDrop(dialog);
 	let lbl = StaticText::builder(&dialog).with_label(&label.to_string()).build();
 	let ctrl = SpinCtrl::builder(&dialog)
 		.with_range(min, max)
