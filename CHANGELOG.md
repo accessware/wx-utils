@@ -88,6 +88,8 @@ wx-utils = { version = "0.6", features = ["tray"] }
 | `global-hotkeys` | `patchboard` |
 | `tray` | `tray`, as before |
 
+If you use [ship-shape](https://github.com/accessware/ship-shape), update it to a version that uses wx-utils 0.6 at the same time. Otherwise your app builds with both versions of wx-utils, and their progress windows don't wait for each other.
+
 ### Imports
 
 | Before | After |
@@ -119,6 +121,7 @@ if let Err(error) = hotkeys.register(&chord, Action::Next) {
 }
 ```
 
+- The type names the value, so a field that holds the hotkeys is `Hotkeys<Action>`.
 - `register_without_repeat` is chosen for each hotkey, instead of for all of them.
 - The callback gets a reference to the value, which no longer has to be `Clone`.
 - On platforms without hotkeys, `register` returns `Error::Unsupported`. Check for it if you don't want to warn about every hotkey there.
