@@ -15,6 +15,17 @@ pub fn dialog_padding(reference: &dyn WxWidget) -> i32 {
 }
 
 /// Destroys a dialog on every way out of the function that shows it. A [`Dialog`] is only a handle, so without this the window stays, hidden, for as long as its parent does.
+///
+/// ```no_run
+/// # use wx_utils::DestroyOnDrop;
+/// # use wxdragon::prelude::*;
+/// # fn show(parent: &Frame) {
+/// let dialog = Dialog::builder(parent, "Rename").build();
+/// let _destroy = DestroyOnDrop(dialog);
+/// // Add the controls and show it, returning whenever you like.
+/// # }
+/// ```
+#[must_use = "the dialog is destroyed as soon as this is dropped"]
 pub struct DestroyOnDrop(pub Dialog);
 
 impl Drop for DestroyOnDrop {
@@ -144,6 +155,7 @@ pub fn add_single_button_footer(content_sizer: BoxSizer, button: Button) {
 /// The box has the focus, so a screen reader user can read the text line by line, and Escape closes the window. It holds long text, such as a whole log, on every platform.
 pub fn show_text(parent: &dyn WxWidget, title: &str, text: &str) {
 	let dialog = Dialog::builder(parent, title).build();
+	let _destroy = DestroyOnDrop(dialog);
 	let padding = dialog_padding(&dialog);
 	let text_ctrl = TextCtrl::builder(&dialog)
 		.with_value(text)
@@ -160,7 +172,6 @@ pub fn show_text(parent: &dyn WxWidget, title: &str, text: &str) {
 	dialog.centre();
 	text_ctrl.set_focus();
 	dialog.show_modal();
-	dialog.destroy();
 }
 
 /// Binds `ctrl`'s Enter key (`TEXT_ENTER`) to confirm `dialog` as if its OK button were

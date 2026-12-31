@@ -1,7 +1,7 @@
 mod about;
 mod dialogs;
 mod duration;
-pub mod form;
+mod form;
 mod ids;
 #[cfg(target_os = "macos")]
 pub mod mac;
@@ -18,4 +18,5 @@ pub use dialogs::{
 	dialog_padding, prompt_number, prompt_text, show_error, show_info, show_text, show_warning,
 };
 pub use duration::{format_duration_ms, format_duration_seconds};
+pub use form::Form;
 pub use menu::{menu_label, set_menu_item_label};
