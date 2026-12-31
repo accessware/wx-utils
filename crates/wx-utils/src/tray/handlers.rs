@@ -7,7 +7,7 @@ use std::{
 	mem::ManuallyDrop,
 };
 
-use crate::post_to_ui;
+use wx_tasks::post_to_ui;
 
 type Waiting = Vec<Box<dyn FnOnce()>>;
 

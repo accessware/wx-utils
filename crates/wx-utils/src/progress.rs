@@ -10,9 +10,8 @@ use std::{
 	time::{Duration, Instant},
 };
 
+use wx_tasks::post_to_ui;
 use wxdragon::{ffi, prelude::*, window::WxWidget};
-
-use crate::post_to_ui;
 
 mod ending;
 mod handle;
