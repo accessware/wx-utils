@@ -40,13 +40,36 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libclang-dev pkg-config libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-dev libexpat1-dev libtiff-dev
+          sudo apt-get install -y libclang-dev pkg-config libgtk-3-dev libpng-dev libjpeg-dev libgl1-mesa-dev libglu1-mesa-dev libxkbcommon-dev libexpat1-dev libtiff-dev xvfb
       - uses: Swatinem/rust-cache@v2
         with:
           # Keeps the wxWidgets build even when a later step fails.
           cache-on-failure: true
       - run: cargo clippy --all-targets --all-features -- -D warnings
-      - run: cargo test --all-features
+      # Some tests open windows, which need a display.
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}cargo test --all-features
+  features:
+    name: Each crate and feature alone (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # wxdragon-sys skips building wxWidgets under docs.rs, and nothing is linked here.
+      DOCS_RS: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy -p wx-tasks --all-targets --no-default-features -- -D warnings
+      - run: cargo clippy -p wx-tasks --all-targets -- -D warnings
+      - run: cargo clippy -p wx-tasks --all-targets --features tokio -- -D warnings
+      - run: cargo clippy -p wx-utils --all-targets -- -D warnings
+      - run: cargo clippy -p wx-utils --all-targets --features tray -- -D warnings
+      - run: cargo clippy -p wx-keymap --all-targets -- -D warnings
   docs:
     name: Docs
     runs-on: ubuntu-latest
