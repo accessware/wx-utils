@@ -1,7 +1,7 @@
 [package]
 name = "wx-utils"
 version = "0.6.0"
-description = "Translated dialogs, progress windows, shortcut editing, global hotkeys, a tray icon, and other helpers for desktop apps built with wxDragon."
+description = "Translated dialogs, progress windows, form layout, a tray icon, and other helpers for desktop apps built with wxDragon."
 readme = "README.md"
 keywords = ["wxdragon", "desktop", "utility"]
 categories = ["accessibility", "gui", "localization"]
@@ -13,11 +13,9 @@ repository.workspace = true
 translatable = true
 
 [features]
-global-hotkeys = ["dep:key-chord", "dep:windows"]
 tray = ["dep:windows"]
 
 [dependencies]
-key-chord = { workspace = true, optional = true }
 patois.workspace = true
 tracing = { version = "0.1.45", default-features = false, features = ["std"] }
 wx-tasks.workspace = true
@@ -31,8 +29,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, optional = true, features = [
 	"Win32_Foundation",
-	"Win32_System_Threading",
-	"Win32_UI_Input_KeyboardAndMouse",
 	"Win32_UI_WindowsAndMessaging",
 ] }
 
