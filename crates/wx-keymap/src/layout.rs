@@ -168,6 +168,7 @@ fn uppercase_key(ch: char) -> char {
 #[cfg(windows)]
 fn layout_char(us: char) -> Option<char> {
 	use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+	// SAFETY: takes only a thread, 0 being this one, and reads its layout.
 	let hkl = unsafe { GetKeyboardLayout(0) };
 	if hkl.0.is_null() {
 		return None;
@@ -181,6 +182,7 @@ fn layout_char_for_hkl(us: char, hkl: windows::Win32::UI::Input::KeyboardAndMous
 	let scan = US_PUNCTUATION.iter().find(|&&(_, punctuation)| punctuation == us).map(|&(scan, _)| scan)?;
 	// Direct character matches win over US scan-code fallbacks when keys are pressed.
 	let has_direct_oem = OEM_KEYS.into_iter().any(|vk| {
+		// SAFETY: only looks a key up in `hkl`, a layout Windows gave out.
 		let mapped = unsafe { MapVirtualKeyExW(u32::from(vk), MAPVK_VK_TO_CHAR, Some(hkl)) };
 		mapped != 0
 			&& mapped & 0x8000_0000 == 0
@@ -190,6 +192,7 @@ fn layout_char_for_hkl(us: char, hkl: windows::Win32::UI::Input::KeyboardAndMous
 	if has_direct_oem {
 		return Some(us);
 	}
+	// SAFETY: only looks keys up in `hkl`, a layout Windows gave out.
 	unsafe {
 		let vk = MapVirtualKeyExW(u32::from(scan), MAPVK_VSC_TO_VK_EX, Some(hkl));
 		if vk == 0 {
@@ -214,7 +217,7 @@ const fn layout_char(_us: char) -> Option<char> {
 /// there. With `by_place`, the app also matches by [`us_punctuation_at`], so US punctuation is
 /// always there too.
 #[cfg(windows)]
-pub(super) fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
+pub fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
 	use windows::Win32::UI::Input::KeyboardAndMouse::{MAPVK_VK_TO_CHAR, MAPVK_VK_TO_VSC, MapVirtualKeyW};
 	if !is_punctuation(chord) || (by_place && is_us_punctuation(chord)) {
 		return true;
@@ -222,6 +225,7 @@ pub(super) fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
 	// The key code wxMSW gives the key: its unshifted character, nothing for a dead key, and for
 	// a character outside Latin-1 the one the same key types on a US layout.
 	let key_code = |vk: u16| {
+		// SAFETY: only looks a key up in the layout in use.
 		let mapped = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_CHAR) };
 		if mapped == 0 || mapped & 0x8000_0000 != 0 {
 			return None;
@@ -229,6 +233,7 @@ pub(super) fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
 		if mapped <= 0xFF {
 			return i32::try_from(mapped).ok();
 		}
+		// SAFETY: as above.
 		let us = us_punctuation_for_scan_code(unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) })?;
 		Some(us as i32)
 	};
@@ -241,7 +246,7 @@ pub(super) fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
 /// Other platforms report a key by the character it types, so a chord there is never stranded on
 /// a key the layout lacks.
 #[cfg(not(windows))]
-pub(super) const fn is_typable(_chord: &KeyChord, _by_place: bool) -> bool {
+pub const fn is_typable(_chord: &KeyChord, _by_place: bool) -> bool {
 	true
 }
 
