@@ -1,7 +1,6 @@
-use std::ffi::CString;
+use wxdragon::prelude::*;
 
-use wxdragon::{ffi, prelude::*};
-
+/// The app's about box, in the platform's own style. Set the fields you have, then [`show`](Self::show) it.
 pub struct AboutBoxBuilder<'a> {
 	parent: &'a Frame,
 	name: Option<String>,
@@ -102,43 +101,27 @@ impl<'a> AboutBoxBuilder<'a> {
 		self
 	}
 
+	/// Shows the box, which is modal on some platforms and not on others.
+	///
+	/// NUL characters are left out, since wxWidgets takes the text as C strings.
 	pub fn show(self) {
-		unsafe {
-			let info = ffi::wxd_AboutDialogInfo_Create();
-			if info.is_null() {
-				return;
+		type Set = fn(&mut AboutDialogInfo, &str);
+		let mut info = AboutDialogInfo::new();
+		let mut set = |values: Vec<String>, set: Set| {
+			for value in values {
+				set(&mut info, &value.replace('\0', ""));
 			}
-			// A quick internal macro to handle the CString conversion and FFI call
-			macro_rules! apply_str {
-				($val:expr, $f:path) => {
-					if let Some(s) = $val {
-						if let Ok(cs) = CString::new(s) {
-							$f(info, cs.as_ptr());
-						}
-					}
-				};
-			}
-			apply_str!(self.name, ffi::wxd_AboutDialogInfo_SetName);
-			apply_str!(self.version, ffi::wxd_AboutDialogInfo_SetVersion);
-			apply_str!(self.description, ffi::wxd_AboutDialogInfo_SetDescription);
-			apply_str!(self.copyright, ffi::wxd_AboutDialogInfo_SetCopyright);
-			apply_str!(self.website, ffi::wxd_AboutDialogInfo_SetWebSite);
-			apply_str!(self.licence, ffi::wxd_AboutDialogInfo_SetLicence);
-			macro_rules! apply_each {
-				($vals:expr, $f:path) => {
-					for value in $vals {
-						if let Ok(cs) = CString::new(value) {
-							$f(info, cs.as_ptr());
-						}
-					}
-				};
-			}
-			apply_each!(self.developers, ffi::wxd_AboutDialogInfo_AddDeveloper);
-			apply_each!(self.translators, ffi::wxd_AboutDialogInfo_AddTranslator);
-			apply_each!(self.artists, ffi::wxd_AboutDialogInfo_AddArtist);
-			apply_each!(self.doc_writers, ffi::wxd_AboutDialogInfo_AddDocWriter);
-			ffi::wxd_AboutBox(info, self.parent.handle_ptr());
-			ffi::wxd_AboutDialogInfo_Destroy(info);
-		}
+		};
+		set(Vec::from_iter(self.name), AboutDialogInfo::set_name);
+		set(Vec::from_iter(self.version), AboutDialogInfo::set_version);
+		set(Vec::from_iter(self.description), AboutDialogInfo::set_description);
+		set(Vec::from_iter(self.copyright), AboutDialogInfo::set_copyright);
+		set(Vec::from_iter(self.website), AboutDialogInfo::set_website);
+		set(Vec::from_iter(self.licence), AboutDialogInfo::set_licence);
+		set(self.developers, AboutDialogInfo::add_developer);
+		set(self.translators, AboutDialogInfo::add_translator);
+		set(self.artists, AboutDialogInfo::add_artist);
+		set(self.doc_writers, AboutDialogInfo::add_doc_writer);
+		show_about_box(&info, Some(self.parent));
 	}
 }
