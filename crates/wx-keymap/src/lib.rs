@@ -5,7 +5,7 @@
 //! [`prompt_for_shortcuts`], which returns an edited copy when the user confirms.
 //!
 //! ```no_run
-//! # use wx_utils::shortcuts::{KeyChord, ShortcutModel, TabScope, prompt_for_shortcuts};
+//! # use wx_keymap::{KeyChord, ShortcutModel, TabScope, prompt_for_shortcuts};
 //! # use wxdragon::prelude::*;
 //! # #[derive(Clone)]
 //! # struct MyShortcuts;
@@ -138,18 +138,18 @@ pub fn prompt_for_shortcuts<M: ShortcutModel + 'static>(parent: &dyn WxWidget, i
 	let dialog = Dialog::builder(parent, &t("Customize Keyboard Shortcuts"))
 		.with_size(parent.from_dip_int(600), parent.from_dip_int(560))
 		.build();
-	let _destroy = crate::dialogs::DestroyOnDrop(dialog);
-	let padding = crate::dialog_padding(&dialog);
+	let _destroy = wx_utils::DestroyOnDrop(dialog);
+	let padding = wx_utils::dialog_padding(&dialog);
 	let notebook = Notebook::builder(&dialog).build();
 	for (index, label) in initial.tabs().iter().enumerate() {
 		let panel = build_tab(notebook, dialog, &state, index, &refreshers);
 		notebook.add_page(&panel, label, index == 0, None);
 	}
 	// TRANSLATORS: OK button that saves the customized shortcuts in the Keyboard Shortcuts dialog.
-	let (ok_button, cancel_button) = crate::build_ok_cancel_buttons(&dialog, &t("OK"));
+	let (ok_button, cancel_button) = wx_utils::build_ok_cancel_buttons(&dialog, &t("OK"));
 	let content_sizer = BoxSizer::builder(Orientation::Vertical).build();
 	content_sizer.add(&notebook, 1, SizerFlag::Expand | SizerFlag::All, padding);
-	crate::add_ok_cancel_footer(content_sizer, ok_button, cancel_button);
+	wx_utils::add_ok_cancel_footer(content_sizer, ok_button, cancel_button);
 	dialog.set_sizer(content_sizer, true);
 	dialog.centre();
 	if dialog.show_modal() == ID_OK {
@@ -199,7 +199,7 @@ const fn takes_a_bare_key(chord: &KeyChord, scope: TabScope) -> bool {
 }
 
 fn warn_bare_key(parent: &dyn WxWidget) {
-	crate::show_warning(
+	wx_utils::show_warning(
 		parent,
 		// TRANSLATORS: Shown when a system-wide shortcut has no Ctrl, Alt, or Win modifier.
 		t("A system-wide shortcut needs Ctrl, Alt, or Win, or it would take that key from every other program."),
@@ -219,7 +219,7 @@ fn build_tab<M: ShortcutModel + 'static>(
 	refreshers: &Refreshers,
 ) -> Panel {
 	let panel = Panel::builder(&notebook).with_style(PanelStyle::TabTraversal).build();
-	let padding = crate::dialog_padding(&panel);
+	let padding = wx_utils::dialog_padding(&panel);
 	let sizer = BoxSizer::builder(Orientation::Vertical).build();
 	// TRANSLATORS: Label above the list of shortcuts for a tab in the Keyboard Shortcuts dialog.
 	let list_label = StaticText::builder(&panel).with_label(&t("&Shortcuts:")).build();
@@ -312,7 +312,7 @@ fn build_tab<M: ShortcutModel + 'static>(
 						.replacen("{}", &state.borrow().action_name(other_action), 1)
 						.replacen("{}", &name, 1);
 					// TRANSLATORS: Title of the dialog warning that a shortcut is already taken
-					if !crate::confirm(&parent, &msg, &t("Shortcut Conflict")) {
+					if !wx_utils::confirm(&parent, &msg, &t("Shortcut Conflict")) {
 						return;
 					}
 					state.borrow_mut().set_chord(other_tab, other_action, None);
@@ -364,7 +364,7 @@ fn build_tab<M: ShortcutModel + 'static>(
 			t("Reset all shortcuts in this tab to their default values?")
 		};
 		// TRANSLATORS: Title of the confirmation dialog for resetting keyboard shortcuts to their defaults.
-		if crate::confirm(&parent_reset_all, &message, &t("Reset Shortcuts")) {
+		if wx_utils::confirm(&parent_reset_all, &message, &t("Reset Shortcuts")) {
 			state_on_reset_all.borrow_mut().reset_all(tab);
 			refresh_on_reset_all();
 		}

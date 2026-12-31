@@ -7,10 +7,10 @@ use std::{
 };
 
 use patois::t;
+use wx_utils::{DestroyOnDrop, build_ok_cancel_buttons_on, dialog_padding};
 use wxdragon::prelude::*;
 
 use super::{KeyChord, layout};
-use crate::{build_ok_cancel_buttons_on, dialog_padding, dialogs::DestroyOnDrop};
 
 /// Modal return code for the Clear button, telling [`prompt_for_key_chord`] the user wants the
 /// action unbound rather than canceled. Well above `wxID_HIGHEST` (5999) so it cannot collide

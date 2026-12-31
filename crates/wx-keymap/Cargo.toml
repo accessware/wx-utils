@@ -1,0 +1,26 @@
+[package]
+name = "wx-keymap"
+version = "0.1.0"
+description = "A dialog that lets the user change a wxDragon app's keyboard shortcuts, with conflict checks, keyboard layout support, and screen reader announcements."
+readme = "README.md"
+keywords = ["wxdragon", "keyboard", "shortcuts", "keybinding", "accessibility"]
+categories = ["accessibility", "gui", "localization"]
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.patois]
+translatable = true
+
+[dependencies]
+key-chord.workspace = true
+live-region = "0.3.3"
+patois.workspace = true
+wx-utils.workspace = true
+wxdragon.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+
+[lints]
+workspace = true
