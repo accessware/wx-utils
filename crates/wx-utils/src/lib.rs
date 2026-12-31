@@ -2,8 +2,6 @@ mod about;
 mod dialogs;
 mod duration;
 pub mod form;
-#[cfg(feature = "global-hotkeys")]
-pub mod global_hotkeys;
 mod ids;
 #[cfg(target_os = "macos")]
 pub mod mac;
