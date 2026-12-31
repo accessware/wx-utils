@@ -87,7 +87,7 @@ This is behind the `shortcuts` feature, which is off by default because it pulls
 
 `global_hotkeys::GlobalHotkeys::register` registers chords system-wide, each paired with a value you choose, and calls you back with that value when one is pressed. Dropping the returned handle unregisters them all. It also returns the chords it couldn't register, usually because another program holds them, so you can tell the user instead of leaving a hotkey that silently does nothing.
 
-The callback runs on the hotkey thread, so pass the value along (for example, down a channel that your UI thread drains) instead of touching widgets from it. Holding a hotkey down repeats it, like any other key.
+The callback runs on the hotkey thread, so pass the value along (for example, down a channel that your UI thread drains) instead of touching widgets from it. Holding a hotkey down repeats it, like any other key. Register it with `register_without_repeat` instead for an action that shouldn't, such as speaking a status, which would keep interrupting itself.
 
 This is behind the `global-hotkeys` feature. Only Windows is implemented. On other platforms, every chord comes back unregistered.
 

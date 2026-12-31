@@ -28,11 +28,24 @@ impl GlobalHotkeys {
 	/// couldn't be. That is nearly always because another program already holds them, or because
 	/// the key doesn't exist on this keyboard layout. Report those: a hotkey that silently does
 	/// nothing is worse than one that says why.
+	///
+	/// Holding a chord down repeats it, like any other key, so navigation keys can be held to
+	/// skim. Use [`register_without_repeat`](Self::register_without_repeat) for actions that
+	/// shouldn't.
 	pub fn register<T: Clone + Send + 'static>(
 		bindings: Vec<(KeyChord, T)>,
 		on_hotkey: impl Fn(T) + Send + 'static,
 	) -> (Option<Self>, Vec<KeyChord>) {
-		platform::register(bindings, on_hotkey)
+		platform::register(bindings, true, on_hotkey)
+	}
+
+	/// Like [`register`](Self::register), but a chord held down calls `on_hotkey` only once, until
+	/// it's let go. For an action that would keep interrupting itself, such as speaking a status.
+	pub fn register_without_repeat<T: Clone + Send + 'static>(
+		bindings: Vec<(KeyChord, T)>,
+		on_hotkey: impl Fn(T) + Send + 'static,
+	) -> (Option<Self>, Vec<KeyChord>) {
+		platform::register(bindings, false, on_hotkey)
 	}
 }
 
@@ -53,8 +66,8 @@ mod platform {
 		System::Threading::GetCurrentThreadId,
 		UI::{
 			Input::KeyboardAndMouse::{
-				HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey,
-				VkKeyScanW,
+				HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey,
+				UnregisterHotKey, VkKeyScanW,
 			},
 			WindowsAndMessaging::{GetMessageW, MSG, PostThreadMessageW, WM_HOTKEY, WM_QUIT},
 		},
@@ -64,12 +77,13 @@ mod platform {
 
 	pub(super) fn register<T: Clone + Send + 'static>(
 		bindings: Vec<(KeyChord, T)>,
+		repeat: bool,
 		on_hotkey: impl Fn(T) + Send + 'static,
 	) -> (Option<GlobalHotkeys>, Vec<KeyChord>) {
 		let mut failed = Vec::new();
 		let mut wanted = Vec::new();
 		for (chord, value) in bindings {
-			match to_hotkey(&chord) {
+			match to_hotkey(&chord, repeat) {
 				Some((modifiers, key)) => wanted.push((chord, modifiers, key, value)),
 				None => failed.push(chord),
 			}
@@ -136,9 +150,8 @@ mod platform {
 	}
 
 	/// `None` for a key this keyboard layout can't produce.
-	pub(super) fn to_hotkey(chord: &KeyChord) -> Option<(HOT_KEY_MODIFIERS, u32)> {
-		// Holding a hotkey down repeats it, like any other key, so navigation keys can be held to skim.
-		let mut modifiers = HOT_KEY_MODIFIERS(0);
+	pub(super) fn to_hotkey(chord: &KeyChord, repeat: bool) -> Option<(HOT_KEY_MODIFIERS, u32)> {
+		let mut modifiers = if repeat { HOT_KEY_MODIFIERS(0) } else { MOD_NOREPEAT };
 		if chord.ctrl || chord.raw_ctrl {
 			modifiers |= MOD_CONTROL;
 		}
@@ -202,6 +215,7 @@ mod platform {
 
 	pub(super) fn register<T>(
 		bindings: Vec<(KeyChord, T)>,
+		_repeat: bool,
 		_on_hotkey: impl Fn(T) + Send + 'static,
 	) -> (Option<GlobalHotkeys>, Vec<KeyChord>) {
 		(None, bindings.into_iter().map(|(chord, _)| chord).collect())
@@ -211,13 +225,13 @@ mod platform {
 #[cfg(all(test, windows))]
 mod tests {
 	use key_chord::KeyChord;
-	use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
+	use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN};
 
 	use super::platform::{to_hotkey, virtual_key};
 
 	#[test]
 	fn a_chord_becomes_modifiers_and_a_key() {
-		let (modifiers, key) = to_hotkey(&KeyChord::new(false, true, true, "Enter")).expect("should convert");
+		let (modifiers, key) = to_hotkey(&KeyChord::new(false, true, true, "Enter"), true).expect("should convert");
 		assert_eq!(modifiers, MOD_ALT | MOD_SHIFT);
 		assert_eq!(key, 0x0D);
 	}
@@ -225,9 +239,16 @@ mod tests {
 	#[test]
 	fn win_becomes_the_win_modifier() {
 		let chord = KeyChord::new(true, false, false, "Up").with_win(true);
-		let (modifiers, key) = to_hotkey(&chord).expect("should convert");
+		let (modifiers, key) = to_hotkey(&chord, true).expect("should convert");
 		assert_eq!(modifiers, MOD_CONTROL | MOD_WIN);
 		assert_eq!(key, 0x26);
+	}
+
+	#[test]
+	fn a_chord_that_should_not_repeat_says_so_to_windows() {
+		let (modifiers, key) = to_hotkey(&KeyChord::new(false, true, true, "B"), false).expect("should convert");
+		assert_eq!(modifiers, MOD_ALT | MOD_SHIFT | MOD_NOREPEAT);
+		assert_eq!(key, u32::from(b'B'));
 	}
 
 	#[test]
