@@ -113,7 +113,7 @@ impl Visibility {
 	pub fn has_dialog(&self) -> bool {
 		#[cfg(windows)]
 		{
-			self.hidden_dialog.get() != 0 || self.open_dialog().is_some()
+			win32::exists(self.hidden_dialog.get()) || self.open_dialog().is_some()
 		}
 		#[cfg(not(windows))]
 		{
@@ -174,7 +174,8 @@ impl Visibility {
 
 	#[cfg(windows)]
 	fn take_hidden_dialog(&self) -> Option<isize> {
-		Some(self.hidden_dialog.replace(0)).filter(|dialog| *dialog != 0)
+		// The app may have closed it while it was hidden.
+		Some(self.hidden_dialog.replace(0)).filter(|dialog| win32::exists(*dialog))
 	}
 }
 
@@ -412,8 +413,8 @@ mod win32 {
 	use windows::Win32::{
 		Foundation::{HWND, LPARAM, WPARAM},
 		UI::WindowsAndMessaging::{
-			GetForegroundWindow, GetLastActivePopup, PostMessageW, SW_HIDE, SW_SHOW, SetForegroundWindow, ShowWindow,
-			WM_CLOSE,
+			GetForegroundWindow, GetLastActivePopup, IsWindow, PostMessageW, SW_HIDE, SW_SHOW, SetForegroundWindow,
+			ShowWindow, WM_CLOSE,
 		},
 	};
 	use wxdragon::prelude::*;
@@ -434,6 +435,12 @@ mod win32 {
 		// SAFETY: takes nothing and only reads which window is in front.
 		let window = unsafe { GetForegroundWindow() }.0 as isize;
 		(window != 0).then_some(window)
+	}
+
+	/// Whether `window` is still there. Zero never is.
+	pub fn exists(window: isize) -> bool {
+		// SAFETY: only asks about a handle, which can be of a window that's gone.
+		unsafe { IsWindow(Some(HWND(window as _))) }.as_bool()
 	}
 
 	/// Asks `window` to close once its event loop gets to it, as its close button would.
