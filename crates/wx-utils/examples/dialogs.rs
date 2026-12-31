@@ -3,7 +3,7 @@
 //! "Follow request" asks with Accept, Reject and Cancel, and logs the answer. "Information" shows a message centred on the window. "Text" shows a long text in a read-only box. "Form" lays out a dialog with `Form` and logs what was chosen.
 use std::fmt::Write as _;
 
-use wx_utils::{add_ok_cancel_footer, ask, build_ok_cancel_buttons, form::Form, show_info, show_text};
+use wx_utils::{Form, add_ok_cancel_footer, ask, build_ok_cancel_buttons, show_info, show_text};
 use wxdragon::prelude::*;
 
 fn main() {

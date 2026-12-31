@@ -11,11 +11,12 @@ use crate::dialog_padding;
 /// Each control is built by a closure the form calls after creating its label, so the label always comes first: a screen reader names a control after the label created just before it, and the tab order follows the order controls are created. Labelled rows in a row share a grid, so their controls line up; a full-width row ends the grid, and the next labelled row starts a new one.
 ///
 /// ```no_run
-/// use wx_utils::{add_ok_cancel_footer, build_ok_cancel_buttons, form::Form};
+/// use wx_utils::{DestroyOnDrop, Form, add_ok_cancel_footer, build_ok_cancel_buttons};
 /// use wxdragon::prelude::*;
 ///
 /// fn show(parent: &Frame) {
 ///     let dialog = Dialog::builder(parent, "Speech").build();
+///     let _destroy = DestroyOnDrop(dialog);
 ///     let form = Form::new(dialog);
 ///     let voice = form.labeled("&Voice:", |parent| Choice::builder(parent).build());
 ///     let rate = form.labeled("&Rate:", |parent| Slider::builder(parent).build());
@@ -23,6 +24,7 @@ use crate::dialog_padding;
 ///     let (ok, cancel) = build_ok_cancel_buttons(&dialog, "OK");
 ///     add_ok_cancel_footer(form.sizer(), ok, cancel);
 ///     dialog.set_sizer_and_fit(form.sizer(), true);
+///     dialog.show_modal();
 /// }
 /// ```
 pub struct Form<P> {
