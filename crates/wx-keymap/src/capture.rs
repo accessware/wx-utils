@@ -8,7 +8,13 @@ use std::{
 
 use patois::t;
 use wx_utils::{DestroyOnDrop, build_ok_cancel_buttons_on, dialog_padding};
-use wxdragon::prelude::*;
+use wxdragon::{
+	keycode::{
+		WXK_DOWN, WXK_ESCAPE, WXK_LEFT, WXK_NUMPAD_DOWN, WXK_NUMPAD_LEFT, WXK_NUMPAD_RIGHT, WXK_NUMPAD_UP, WXK_RIGHT,
+		WXK_TAB, WXK_UP,
+	},
+	prelude::*,
+};
 
 use super::{KeyChord, layout};
 
@@ -19,9 +25,21 @@ const ID_CLEAR_SHORTCUT: i32 = 10099;
 
 /// Key codes the capture field must let through rather than record.
 ///
-/// Tab and Escape keep the dialog operable by keyboard, and the arrow keys keep a screen
-/// reader's own navigation working. Anything else the user presses is a shortcut they meant.
-const RESERVED_KEYS: [i32; 10] = [9, 27, 314, 315, 316, 317, 378, 380, 382, 383];
+/// Tab and Escape keep the dialog operable by keyboard, and the arrow keys, the numeric keypad's
+/// included, keep a screen reader's own navigation working. Anything else the user presses is a
+/// shortcut they meant.
+const RESERVED_KEYS: [i32; 10] = [
+	WXK_TAB,
+	WXK_ESCAPE,
+	WXK_LEFT,
+	WXK_UP,
+	WXK_RIGHT,
+	WXK_DOWN,
+	WXK_NUMPAD_LEFT,
+	WXK_NUMPAD_UP,
+	WXK_NUMPAD_RIGHT,
+	WXK_NUMPAD_DOWN,
+];
 
 /// Asks the user for a key combination for `action_name`.
 ///
@@ -35,7 +53,7 @@ const RESERVED_KEYS: [i32; 10] = [9, 27, 314, 315, 316, 317, 378, 380, 382, 383]
 // The nested Option carries three distinct answers, spelled out above; and the body is one
 // linear run of widget construction, which splitting would scatter rather than clarify.
 #[allow(clippy::option_option, clippy::too_many_lines)]
-pub(super) fn prompt_for_key_chord(
+pub fn prompt_for_key_chord(
 	parent: &dyn WxWidget,
 	action_name: &str,
 	initial: Option<&KeyChord>,
