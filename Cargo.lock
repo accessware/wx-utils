@@ -1651,19 +1651,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
+name = "wx-tasks"
+version = "0.1.0"
+dependencies = [
+ "async-task",
+ "tokio",
+ "wxdragon",
+]
+
+[[package]]
 name = "wx-utils"
 version = "0.5.5"
 dependencies = [
- "async-task",
  "key-chord",
  "live-region",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "patois",
- "tokio",
  "tracing",
  "windows 0.101.0",
+ "wx-tasks",
  "wxdragon",
 ]
 

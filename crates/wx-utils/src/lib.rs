@@ -11,11 +11,8 @@ mod menu;
 pub mod progress;
 #[cfg(feature = "shortcuts")]
 pub mod shortcuts;
-#[cfg(feature = "tasks")]
-pub mod tasks;
 #[cfg(feature = "tray")]
 pub mod tray;
-mod ui_thread;
 pub mod window_geometry;
 
 pub use about::AboutBoxBuilder;
@@ -26,4 +23,3 @@ pub use dialogs::{
 };
 pub use duration::{format_duration_ms, format_duration_seconds};
 pub use menu::{menu_label, set_menu_item_label};
-pub use ui_thread::post_to_ui;
