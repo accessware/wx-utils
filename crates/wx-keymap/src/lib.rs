@@ -1,6 +1,6 @@
 //! A Customize Keyboard Shortcuts dialog for any app that can describe its own keymap.
 //!
-//! The app keeps its own action type and its own storage; this module owns the window. Implement
+//! The app keeps its own action type and its own storage; this crate owns the window. Implement
 //! [`ShortcutModel`] over whatever your config already looks like and hand it to
 //! [`prompt_for_shortcuts`], which returns an edited copy when the user confirms.
 //!
@@ -19,7 +19,6 @@
 //!     # fn chord(&self, _tab: usize, _action: u32) -> Option<KeyChord> { None }
 //!     # fn set_chord(&mut self, _tab: usize, _action: u32, _chord: Option<KeyChord>) {}
 //!     # fn reset_action(&mut self, _tab: usize, _action: u32) {}
-//!     # fn reset_all(&mut self, _tab: usize) {}
 //!     // ... the rest of the trait
 //! }
 //!
@@ -29,6 +28,14 @@
 //! }
 //! # }
 //! ```
+//!
+//! An app with a single shortcut to change can call [`prompt_for_shortcut`] instead, which needs no
+//! model.
+//!
+//! The arrow keys, Tab, and Escape can't be chosen, even with modifiers, since they work the dialog.
+//!
+//! This only edits [`TabScope::Global`] shortcuts. Registering them with the system is for another
+//! crate, such as patchboard.
 
 use std::{cell::RefCell, rc::Rc};
 
