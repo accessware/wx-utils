@@ -4,7 +4,6 @@
 //! window shows at a time: a run started while another shows waits for it.
 use std::{
 	cell::{Cell, RefCell},
-	ptr,
 	sync::{Arc, Mutex, PoisonError},
 	thread,
 	time::{Duration, Instant},
@@ -28,12 +27,11 @@ const UPDATE_INTERVAL: Duration = Duration::from_millis(200);
 /// Updates are posted every [`UPDATE_INTERVAL`], so a longer gap means the UI thread was busy elsewhere while the window showed.
 const STALL: Duration = Duration::from_secs(1);
 
-type Start = Box<dyn FnOnce()>;
 type OnEnd = Box<dyn FnOnce(Ended)>;
 
 thread_local! {
 	static DIALOG: ProgressLifecycle<ProgressDialog> = const { ProgressLifecycle::new() };
-	static RUNS: RefCell<RunQueue<Start>> = const { RefCell::new(RunQueue::new()) };
+	static RUNS: RefCell<RunQueue<Run>> = const { RefCell::new(RunQueue::new()) };
 	static ON_END: RefCell<Option<OnEnd>> = const { RefCell::new(None) };
 	static ENDING: RefCell<Ending> = const { RefCell::new(Ending::new()) };
 	static LAST_UPDATE: Cell<Option<Instant>> = const { Cell::new(None) };
@@ -57,7 +55,8 @@ pub enum Ended {
 /// returns. If `work` panics, the window closes and `done` is not called.
 ///
 /// Call it on the UI thread. While another run's window shows, this run waits, and starts after
-/// the other run's `done` has returned. `title` and `message` are shown as given, so pass
+/// the other run's `done` has returned. If `parent` is destroyed before then, neither `work` nor
+/// `done` is called. `title` and `message` are shown as given, so pass
 /// translated text.
 ///
 /// ```no_run
@@ -120,9 +119,9 @@ fn submit<T: Send + 'static>(
 	let parent = ParentWindow::new(parent);
 	let (title, message) = (title.to_owned(), message.to_owned());
 	tracing::debug!(%title, estimate, "progress run submitted");
-	let start: Start = Box::new(move || begin(parent, &title, &message, estimate, work, done));
-	if let Some(start) = RUNS.with_borrow_mut(|runs| runs.submit(start)) {
-		start();
+	let start = Box::new(move || begin(parent, &title, &message, estimate, work, done));
+	if let Some(run) = RUNS.with_borrow_mut(|runs| runs.submit(Run { parent, start })) {
+		(run.start)();
 	} else {
 		tracing::info!("progress run waits for the window of another run to close");
 	}
@@ -230,8 +229,12 @@ fn finish_run(ended: Ended) {
 }
 
 fn start_next() {
-	if let Some(start) = RUNS.with_borrow_mut(RunQueue::finish) {
-		start();
+	while let Some(run) = RUNS.with_borrow_mut(RunQueue::finish) {
+		if !run.parent.handle_ptr().is_null() {
+			(run.start)();
+			break;
+		}
+		tracing::info!("progress run dropped, since its parent was destroyed while it waited");
 	}
 }
 
@@ -291,19 +294,26 @@ fn show_question(shared: Arc<Shared>, question: Question) {
 	});
 }
 
-/// A window handle that can cross threads. It is only turned back into a pointer on the main
-/// thread, inside `call_after` callbacks.
+/// A run that has its turn to come.
+struct Run {
+	parent: ParentWindow,
+	start: Box<dyn FnOnce()>,
+}
+
+/// The window a run was asked for from, which can be destroyed while the run waits its turn.
 #[derive(Clone, Copy)]
-struct ParentWindow(usize);
+struct ParentWindow(Dialog);
 
 impl ParentWindow {
 	fn new(window: &dyn WxWidget) -> Self {
-		Self(window.handle_ptr().expose_provenance())
+		// SAFETY: `window` is a live window. It may not be a dialog, but this is only used for what
+		// every window has, its handle, which wxDragon clears once the window is destroyed.
+		Self(unsafe { Dialog::from_ptr(window.handle_ptr().cast()) })
 	}
 }
 
 impl WxWidget for ParentWindow {
 	fn handle_ptr(&self) -> *mut ffi::wxd_Window_t {
-		ptr::with_exposed_provenance_mut(self.0)
+		self.0.handle_ptr()
 	}
 }

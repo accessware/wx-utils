@@ -32,5 +32,9 @@ windows = { workspace = true, optional = true, features = [
 	"Win32_UI_WindowsAndMessaging",
 ] }
 
+[[test]]
+name = "progress"
+harness = false
+
 [lints]
 workspace = true
