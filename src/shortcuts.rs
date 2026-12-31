@@ -160,6 +160,54 @@ pub fn prompt_for_shortcuts<M: ShortcutModel + 'static>(parent: &dyn WxWidget, i
 	}
 }
 
+/// Asks for one shortcut, for an app with a single one to change, where a list to pick it from
+/// would only be in the way.
+///
+/// `action_name` is what the shortcut does, already translated. A [`TabScope::Global`] `scope`
+/// offers the Win modifier and refuses a chord without Ctrl, Alt, or Win, asking again. There's no
+/// keymap to look in here, so checking for conflicts is up to the app.
+///
+/// The two levels of `Option` are different answers: `None` means the user canceled and nothing
+/// should change, `Some(None)` means they cleared the shortcut on purpose, and `Some(Some(chord))`
+/// is the new one.
+#[must_use]
+#[allow(clippy::option_option)]
+pub fn prompt_for_shortcut(
+	parent: &dyn WxWidget,
+	action_name: &str,
+	current: Option<&KeyChord>,
+	scope: TabScope,
+) -> Option<Option<KeyChord>> {
+	let mut shown = current.cloned();
+	loop {
+		let answer =
+			capture::prompt_for_key_chord(parent, action_name, shown.as_ref(), scope == TabScope::Global, false)?;
+		match answer {
+			Some(chord) if takes_a_bare_key(&chord, scope) => {
+				warn_bare_key(parent);
+				shown = Some(chord);
+			}
+			answer => return Some(answer),
+		}
+	}
+}
+
+/// Whether `chord` would take a key from every other program, by being system-wide without a
+/// modifier that sets it apart from typing.
+const fn takes_a_bare_key(chord: &KeyChord, scope: TabScope) -> bool {
+	matches!(scope, TabScope::Global) && !(chord.ctrl || chord.raw_ctrl || chord.alt || chord.win)
+}
+
+fn warn_bare_key(parent: &dyn WxWidget) {
+	crate::show_warning(
+		parent,
+		// TRANSLATORS: Shown when a system-wide shortcut has no Ctrl, Alt, or Win modifier.
+		t("A system-wide shortcut needs Ctrl, Alt, or Win, or it would take that key from every other program."),
+		// TRANSLATORS: Title of the dialog refusing a shortcut that can't be used.
+		&t("Shortcut Not Allowed"),
+	);
+}
+
 // One linear run of widget construction and event wiring; splitting it would scatter the
 // layout across functions without making any of it clearer.
 #[allow(clippy::too_many_lines)]
@@ -239,27 +287,20 @@ fn build_tab<M: ShortcutModel + 'static>(
 				let model = state.borrow();
 				(model.action_name(action), model.chord(tab, action))
 			};
-			let (is_global, use_layout_names) = {
+			let (scope, use_layout_names) = {
 				let model = state.borrow();
-				let is_global = model.tab_scope(tab) == TabScope::Global;
-				(is_global, !is_global && model.matches_by_place())
+				let scope = model.tab_scope(tab);
+				(scope, scope != TabScope::Global && model.matches_by_place())
 			};
+			let is_global = scope == TabScope::Global;
 			let Some(result) =
 				capture::prompt_for_key_chord(&parent, &name, current_chord.as_ref(), is_global, use_layout_names)
 			else {
 				return;
 			};
 			if let Some(new_chord) = &result {
-				if is_global && !(new_chord.ctrl || new_chord.raw_ctrl || new_chord.alt || new_chord.win) {
-					crate::show_warning(
-						&parent,
-						// TRANSLATORS: Shown when a system-wide shortcut has no Ctrl, Alt, or Win modifier.
-						t(
-							"A system-wide shortcut needs Ctrl, Alt, or Win, or it would take that key from every other program.",
-						),
-						// TRANSLATORS: Title of the dialog refusing a shortcut that can't be used.
-						&t("Shortcut Not Allowed"),
-					);
+				if takes_a_bare_key(new_chord, scope) {
+					warn_bare_key(&parent);
 					return;
 				}
 				let conflict = find_conflict(&*state.borrow(), tab, action, new_chord);
@@ -425,6 +466,17 @@ mod tests {
 		assert!(TabScope::Mode(1).overlaps(TabScope::Global));
 		assert!(TabScope::Mode(2).overlaps(TabScope::Mode(2)));
 		assert!(!TabScope::Mode(0).overlaps(TabScope::Mode(1)));
+	}
+
+	#[test]
+	fn only_a_system_wide_chord_needs_a_modifier_besides_shift() {
+		for bare in ["B", "Shift+B", "F5"] {
+			assert!(takes_a_bare_key(&chord(bare), TabScope::Global), "{bare}");
+			assert!(!takes_a_bare_key(&chord(bare), TabScope::Mode(0)), "{bare}");
+		}
+		for fine in ["Ctrl+B", "RawCtrl+B", "Alt+Shift+B", "Win+B"] {
+			assert!(!takes_a_bare_key(&chord(fine), TabScope::Global), "{fine}");
+		}
 	}
 
 	#[test]
