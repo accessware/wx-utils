@@ -3,7 +3,7 @@
 //! "Count down" counts in the log once a second, then sums a range on a background thread. "Ticking dialog" opens a dialog whose task ticks in its title until the dialog closes, which cancels the task; the log says when that happens.
 use std::time::Duration;
 
-use wx_tasks::tasks::{background_blocking, sleep, spawn_for};
+use wx_tasks::{background_blocking, sleep, spawn_for};
 use wxdragon::prelude::*;
 
 /// Logs when the task holding it is dropped, as a cancelled task is.
