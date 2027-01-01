@@ -2,6 +2,12 @@
 
 Each crate in this repository has its own version, so each release is listed by crate.
 
+## wx-keymap 0.2.1
+
+### Changed
+
+- The Set Shortcut dialog announces through live-region 0.4.
+
 ## wx-keymap 0.2.0
 
 ### Changed
