@@ -2,15 +2,23 @@
 
 Each crate in this repository has its own version, so each release is listed by crate.
 
-## wx-keymap (unreleased)
+## wx-keymap 0.2.0
 
 ### Changed
 
-- `KeyChord` is from key-chord 0.3, which has a new API. For example, `KeyChord::new(true, false, true, "O")` is now `KeyChord::new("O").ctrl().shift()`, and `to_display_string` is now `to_platform_string`. An app that uses key-chord itself, or patchboard, has to update them at the same time.
+- `KeyChord` is from key-chord 0.3, which has a new API. For example, `KeyChord::new(true, false, true, "O")` is now `KeyChord::new("O").ctrl().shift()`, and `to_display_string` is now `to_platform_string`. An app that uses key-chord itself has to update it at the same time, and patchboard to 0.2.
+- `prompt_for_shortcut`, `ShortcutModel::refuse_chord`, and `display_chord` take a `KeyChord` instead of a reference to one.
+- `us_punctuation_at` returns a `Key`, which `KeyChord::matches` takes.
+- `display_key_name` takes a `Key`, and returns a `String`.
 
 ### Added
 
 - The user can choose `*` and `+` on the numeric keypad.
+- The crate re-exports key-chord.
+
+### Fixed
+
+- On macOS, choosing OK for a shortcut with both Cmd and Control took Cmd away from it, and one with Control was shown with Cmd.
 
 ## wx-utils 0.6.0
 
@@ -85,8 +93,8 @@ Depend on the crates you use:
 wx-utils = { version = "0.5", features = ["global-hotkeys", "shortcuts", "tasks", "tray"] }
 
 # After
-patchboard = "0.1"
-wx-keymap = "0.1"
+patchboard = "0.2"
+wx-keymap = "0.2"
 wx-tasks = "0.1"
 wx-utils = { version = "0.6", features = ["tray"] }
 ```
@@ -127,8 +135,8 @@ for chord in failed {
 
 // After
 let hotkeys = Hotkeys::new(|&action| send(action));
-if let Err(error) = hotkeys.register(&chord, Action::Next) {
-	warn(&format!("{}: {error}.", chord.to_display_string()));
+if let Err(error) = hotkeys.register(chord, Action::Next) {
+	warn(&format!("{}: {error}.", chord.to_platform_string()));
 }
 ```
 
@@ -141,6 +149,7 @@ if let Err(error) = hotkeys.register(&chord, Action::Next) {
 
 ### Keyboard shortcuts
 
+- `KeyChord` is from key-chord 0.3. See its [readme](https://github.com/accessware/key-chord) for the new API.
 - You can remove `reset_all` from your `ShortcutModel` if it only resets the actions in the same mode.
 - If your `set_chord` refuses some chords by showing a message, return the message from `refuse_chord` instead. The dialog shows it.
 

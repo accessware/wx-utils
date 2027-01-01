@@ -47,8 +47,8 @@ use wxdragon::prelude::*;
 mod capture;
 mod layout;
 
-pub use key_chord::KeyChord;
 use key_chord::Modifiers;
+pub use key_chord::{self, KeyChord};
 pub use layout::{display_chord, display_key_name, us_punctuation_at};
 
 /// When a tab's shortcuts are active, which is what decides whether two bindings can collide:
@@ -135,7 +135,7 @@ pub trait ShortcutModel: Clone {
 	///
 	/// It's only asked about chords the user enters, after the dialog's own rule that a
 	/// [`TabScope::Global`] chord needs a modifier, and before looking for conflicts.
-	fn refuse_chord(&self, _tab: usize, _action: Self::Action, _chord: &KeyChord) -> Option<String> {
+	fn refuse_chord(&self, _tab: usize, _action: Self::Action, _chord: KeyChord) -> Option<String> {
 		None
 	}
 
@@ -192,15 +192,14 @@ pub fn prompt_for_shortcuts<M: ShortcutModel + 'static>(parent: &dyn WxWidget, i
 pub fn prompt_for_shortcut(
 	parent: &dyn WxWidget,
 	action_name: &str,
-	current: Option<&KeyChord>,
+	current: Option<KeyChord>,
 	scope: TabScope,
 ) -> Option<Option<KeyChord>> {
-	let mut shown = current.copied();
+	let mut shown = current;
 	loop {
-		let answer =
-			capture::prompt_for_key_chord(parent, action_name, shown.as_ref(), scope == TabScope::Global, false)?;
+		let answer = capture::prompt_for_key_chord(parent, action_name, shown, scope == TabScope::Global, false)?;
 		match answer {
-			Some(chord) if takes_a_bare_key(&chord, scope) => {
+			Some(chord) if takes_a_bare_key(chord, scope) => {
 				warn_bare_key(parent);
 				shown = Some(chord);
 			}
@@ -211,7 +210,7 @@ pub fn prompt_for_shortcut(
 
 /// Whether `chord` would take a key from every other program, by being system-wide without a
 /// modifier that sets it apart from typing.
-const fn takes_a_bare_key(chord: &KeyChord, scope: TabScope) -> bool {
+const fn takes_a_bare_key(chord: KeyChord, scope: TabScope) -> bool {
 	matches!(scope, TabScope::Global) && chord.modifiers().with(Modifiers::SHIFT, false).is_empty()
 }
 
@@ -268,13 +267,13 @@ impl<M: ShortcutModel> Editor<M> {
 		let Some(result) = capture::prompt_for_key_chord(
 			&self.dialog,
 			&edited.action_name(action),
-			edited.chord(tab, action).as_ref(),
+			edited.chord(tab, action),
 			scope == TabScope::Global,
 			uses_layout_names(&edited, tab),
 		) else {
 			return;
 		};
-		if let Some(chord) = &result {
+		if let Some(chord) = result {
 			if takes_a_bare_key(chord, scope) {
 				warn_bare_key(&self.dialog);
 				return;
@@ -283,7 +282,7 @@ impl<M: ShortcutModel> Editor<M> {
 				warn_not_allowed(&self.dialog, &reason);
 				return;
 			}
-			let clash = Clash::find(&edited, tab, action, *chord);
+			let clash = Clash::find(&edited, tab, action, chord);
 			if !self.reassign(&mut edited, clash) {
 				return;
 			}
@@ -343,7 +342,7 @@ impl<M: ShortcutModel> Editor<M> {
 		others.into_iter().all(|(other_tab, other)| {
 			// TRANSLATORS: the three {} are, in order: the key chord, the action it's currently assigned to, and the action being (re)assigned to it
 			let message = t("'{}' is already assigned to '{}'. Reassign it to '{}'?")
-				.replacen("{}", &format_chord(&chord, uses_layout_names(model, tab)), 1)
+				.replacen("{}", &format_chord(chord, uses_layout_names(model, tab)), 1)
 				.replacen("{}", &model.action_name(other), 1)
 				.replacen("{}", &model.action_name(action), 1);
 			// TRANSLATORS: Title of the dialog warning that a shortcut is already taken
@@ -409,16 +408,16 @@ fn uses_layout_names<M: ShortcutModel>(model: &M, tab: usize) -> bool {
 	model.tab_scope(tab) != TabScope::Global && model.matches_by_place()
 }
 
-fn format_chord(chord: &KeyChord, use_layout_names: bool) -> String {
+fn format_chord(chord: KeyChord, use_layout_names: bool) -> String {
 	if use_layout_names { layout::display_chord(chord) } else { chord.to_platform_string() }
 }
 
 fn format_list_item<M: ShortcutModel>(model: &M, tab: usize, action: M::Action) -> String {
 	let chord = model.chord(tab, action);
 	// TRANSLATORS: Shown in the Customize Keyboard Shortcuts list in place of a key combination when an action has no shortcut assigned
-	let chord_str = chord.as_ref().map_or_else(|| t("None"), |c| format_chord(c, uses_layout_names(model, tab)));
+	let chord_str = chord.map_or_else(|| t("None"), |c| format_chord(c, uses_layout_names(model, tab)));
 	let stranded = model.tab_scope(tab) != TabScope::Global
-		&& chord.as_ref().is_some_and(|c| !layout::is_typable(c, model.matches_by_place()));
+		&& chord.is_some_and(|c| !layout::is_typable(c, model.matches_by_place()));
 	let chord_str = if stranded {
 		// TRANSLATORS: A shortcut in the Customize Keyboard Shortcuts list whose key is not on the keyboard layout in use, so it cannot be pressed. The {} placeholder is replaced with the shortcut, for example "Ctrl+;".
 		t("{} (not on this keyboard layout)").replace("{}", &chord_str)
@@ -568,11 +567,11 @@ mod tests {
 	#[test]
 	fn only_a_system_wide_chord_needs_a_modifier_besides_shift() {
 		for bare in ["B", "Shift+B", "F5"] {
-			assert!(takes_a_bare_key(&chord(bare), TabScope::Global), "{bare}");
-			assert!(!takes_a_bare_key(&chord(bare), TabScope::Mode(0)), "{bare}");
+			assert!(takes_a_bare_key(chord(bare), TabScope::Global), "{bare}");
+			assert!(!takes_a_bare_key(chord(bare), TabScope::Mode(0)), "{bare}");
 		}
 		for fine in ["Ctrl+B", "RawCtrl+B", "Alt+Shift+B", "Win+B"] {
-			assert!(!takes_a_bare_key(&chord(fine), TabScope::Global), "{fine}");
+			assert!(!takes_a_bare_key(chord(fine), TabScope::Global), "{fine}");
 		}
 	}
 

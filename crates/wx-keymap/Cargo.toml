@@ -1,6 +1,6 @@
 [package]
 name = "wx-keymap"
-version = "0.1.0"
+version = "0.2.0"
 description = "A dialog that lets the user change a wxDragon app's keyboard shortcuts, with conflict checks, keyboard layout support, and screen reader announcements."
 readme = "README.md"
 keywords = ["wxdragon", "keyboard", "shortcuts", "keybinding", "accessibility"]

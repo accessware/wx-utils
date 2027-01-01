@@ -30,7 +30,7 @@ impl ShortcutModel for Shortcuts {
 	}
 
 	fn chord(&self, _tab: usize, action: Action) -> Option<KeyChord> {
-		self.0.get(&action).cloned().unwrap_or_else(|| action.default_chord())
+		self.0.get(&action).copied().unwrap_or_else(|| action.default_chord())
 	}
 
 	fn set_chord(&mut self, _tab: usize, action: Action, chord: Option<KeyChord>) {
@@ -47,7 +47,7 @@ if let Some(updated) = prompt_for_shortcuts(&frame, &shortcuts) {
 }
 ```
 
-`KeyChord` is from [key-chord](https://github.com/accessware/key-chord), which also matches key events against chords.
+`KeyChord` is from [key-chord](https://github.com/accessware/key-chord), which also matches key events against chords. wx-keymap re-exports it, as `wx_keymap::key_chord`.
 
 To change a single shortcut, call `prompt_for_shortcut`, which needs no `ShortcutModel`. To try both dialogs, run `cargo run --example shortcuts`.
 
@@ -68,7 +68,7 @@ To refuse some shortcuts for reasons of your own, return the reason from `Shortc
 
 A chord names its key by the character the key types, so a punctuation shortcut can be on a different key in another layout, or on none. The list marks shortcuts that the layout in use can't type.
 
-To let users press those shortcuts anyway, match them by place. `us_punctuation_at` takes a key event's `get_raw_key_flags()` and returns the punctuation that the key types on a US keyboard, on Windows and Linux. Use it when a key's own character matches no shortcut, and return `true` from `ShortcutModel::matches_by_place`. The list then stops marking those shortcuts, and names each one by the key that the user presses. `display_chord` gives the same names for your menus.
+To let users press those shortcuts anyway, match them by place. `us_punctuation_at` takes a key event's `get_raw_key_flags()` and returns the key that types the same punctuation on a US keyboard, on Windows and Linux. Use it when a key's own character matches no shortcut, and return `true` from `ShortcutModel::matches_by_place`. The list then stops marking those shortcuts, and names each one by the key that the user presses. `display_chord` gives the same names for your menus.
 
 ## Limitations
 

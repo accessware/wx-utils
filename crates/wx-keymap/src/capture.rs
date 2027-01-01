@@ -49,7 +49,7 @@ const fn is_reserved(key_code: i32, ctrl: bool, alt: bool) -> bool {
 pub fn prompt_for_key_chord(
 	parent: &dyn WxWidget,
 	action_name: &str,
-	initial: Option<&KeyChord>,
+	initial: Option<KeyChord>,
 	allow_win: bool,
 	use_layout_names: bool,
 ) -> Option<Option<KeyChord>> {
@@ -94,10 +94,10 @@ pub fn prompt_for_key_chord(
 	let win_cb = CheckBox::builder(&panel).with_label(&t("&Win")).build();
 	win_cb.show(allow_win);
 	// One checkbox stands for both Ctrl and physical Control, since they are the same key off
-	// macOS and the distinction would be noise in the UI. A chord that arrived as raw Control
-	// keeps that until the user touches the modifiers or captures a new key, at which point it
-	// becomes an ordinary Ctrl chord like anything else they could have typed here.
-	let raw_ctrl = Rc::new(Cell::new(initial.is_some_and(|chord| chord.modifiers().contains(Modifiers::RAW_CTRL))));
+	// macOS and the distinction would be noise in the UI. A chord that arrived with physical
+	// Control keeps what it had until the user touches the checkbox or captures a new key, at which
+	// point it becomes an ordinary Ctrl chord like anything else they could have typed here.
+	let ctrl_kind = Rc::new(Cell::new(initial.map_or(Modifiers::CTRL, ctrl_kind_of)));
 	if let Some(chord) = initial {
 		let held = |modifiers| chord.modifiers().intersects(modifiers);
 		ctrl_cb.set_value(held(Modifiers::CTRL | Modifiers::RAW_CTRL));
@@ -123,7 +123,7 @@ pub fn prompt_for_key_chord(
 		.with_style(TextCtrlStyle::MultiLine | TextCtrlStyle::ReadOnly | TextCtrlStyle::DontWrap)
 		.build();
 	// Keep the canonical stored key separate from the layout-localized label shown in the field.
-	let current_key = Rc::new(Cell::new(initial.map(|chord| chord.key())));
+	let current_key = Rc::new(Cell::new(initial.map(KeyChord::key)));
 	if let Some(chord) = initial {
 		key_text_ctrl.set_value(&key_label_text(chord.key(), use_layout_names));
 	}
@@ -139,18 +139,22 @@ pub fn prompt_for_key_chord(
 	// TRANSLATORS: Placeholder shown in the Set Shortcut dialog before any key combination has been captured
 	let preview_label = StaticText::builder(&panel).with_label(&t("Detected: (none)")).build();
 	main_sizer.add(&preview_label, 0, SizerFlag::Expand | SizerFlag::All, padding);
-	let chosen_modifiers = move || {
-		Modifiers::NONE
-			.with(Modifiers::CTRL, ctrl_cb.get_value())
-			.with(Modifiers::ALT, alt_cb.get_value())
-			.with(Modifiers::SHIFT, shift_cb.get_value())
-			.with(Modifiers::WIN, win_cb.get_value())
+	let chosen_modifiers = {
+		let ctrl_kind = ctrl_kind.clone();
+		move || {
+			Modifiers::NONE
+				.with(ctrl_kind.get(), ctrl_cb.get_value())
+				.with(Modifiers::ALT, alt_cb.get_value())
+				.with(Modifiers::SHIFT, shift_cb.get_value())
+				.with(Modifiers::WIN, win_cb.get_value())
+		}
 	};
 	let current_shortcut_text = {
 		let current_key = current_key.clone();
+		let chosen_modifiers = chosen_modifiers.clone();
 		move || {
 			let chord = KeyChord::from(current_key.get()?).with_modifiers(chosen_modifiers());
-			Some(if use_layout_names { layout::display_chord(&chord) } else { chord.to_platform_string() })
+			Some(if use_layout_names { layout::display_chord(chord) } else { chord.to_platform_string() })
 		}
 	};
 	let refresh_preview_label = {
@@ -172,7 +176,7 @@ pub fn prompt_for_key_chord(
 	};
 	let update_preview = Rc::new(update_preview);
 	let update_preview_key = update_preview.clone();
-	let raw_ctrl_key = raw_ctrl.clone();
+	let ctrl_kind_key = ctrl_kind.clone();
 	let current_key_on_press = current_key.clone();
 	key_text_ctrl.on_key_down(move |event| {
 		if let WindowEventData::Keyboard(ref key_event) = event
@@ -181,7 +185,7 @@ pub fn prompt_for_key_chord(
 			&& let Some(key) = wx::capture_key(k).or_else(|| {
 				use_layout_names.then(|| fallback_punctuation_key(k, key_event.get_raw_key_flags())).flatten()
 			}) {
-			raw_ctrl_key.set(false);
+			ctrl_kind_key.set(Modifiers::CTRL);
 			ctrl_cb.set_value(key_event.control_down());
 			alt_cb.set_value(key_event.alt_down());
 			shift_cb.set_value(key_event.shift_down());
@@ -194,9 +198,9 @@ pub fn prompt_for_key_chord(
 		event.skip(true);
 	});
 	let update_preview_ctrl = update_preview.clone();
-	let raw_ctrl_toggle = raw_ctrl.clone();
+	let ctrl_kind_toggle = ctrl_kind;
 	ctrl_cb.on_toggled(move |_| {
-		raw_ctrl_toggle.set(false);
+		ctrl_kind_toggle.set(Modifiers::CTRL);
 		update_preview_ctrl();
 	});
 	let update_preview_alt = update_preview.clone();
@@ -237,24 +241,24 @@ pub fn prompt_for_key_chord(
 	if res != ID_OK {
 		return None;
 	}
-	let Some(key) = current_key.get() else { return Some(None) };
-	let mut modifiers = chosen_modifiers();
-	if raw_ctrl.get() && modifiers.contains(Modifiers::CTRL) {
-		modifiers = modifiers.with(Modifiers::CTRL, false) | Modifiers::RAW_CTRL;
-	}
-	Some(Some(KeyChord::from(key).with_modifiers(modifiers)))
+	Some(current_key.get().map(|key| KeyChord::from(key).with_modifiers(chosen_modifiers())))
+}
+
+/// Which of Ctrl and physical Control the Ctrl checkbox stands for, to begin with: those `chord` has, or Ctrl if it has neither.
+fn ctrl_kind_of(chord: KeyChord) -> Modifiers {
+	let kinds = chord.modifiers().with(Modifiers::ALT | Modifiers::SHIFT | Modifiers::WIN, false);
+	if kinds.is_empty() { Modifiers::CTRL } else { kinds }
 }
 
 fn key_label_text(key: Key, use_layout_names: bool) -> String {
-	let name = key.to_string();
-	if use_layout_names { layout::display_key_name(&name).into_owned() } else { name }
+	if use_layout_names { layout::display_key_name(key) } else { key.to_string() }
 }
 
 fn fallback_punctuation_key(key_code: i32, raw_key_flags: Option<u32>) -> Option<Key> {
 	if u8::try_from(key_code).is_ok_and(|key| key.is_ascii_alphanumeric()) {
 		return None;
 	}
-	Key::try_from(layout::us_punctuation_at(raw_key_flags?)?).ok()
+	layout::us_punctuation_at(raw_key_flags?)
 }
 
 #[cfg(test)]
@@ -275,6 +279,15 @@ mod tests {
 		for key in [WXK_TAB, WXK_ESCAPE] {
 			assert!(is_reserved(key, true, true));
 		}
+	}
+
+	#[test]
+	fn a_chord_keeps_the_kinds_of_ctrl_it_has() {
+		let key = KeyChord::new("F").shift();
+		for chord in [key.ctrl(), key.raw_ctrl(), key.ctrl().raw_ctrl()] {
+			assert_eq!(key.with_modifiers(Modifiers::SHIFT | ctrl_kind_of(chord)), chord);
+		}
+		assert_eq!(ctrl_kind_of(key), Modifiers::CTRL);
 	}
 
 	#[cfg(windows)]

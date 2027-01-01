@@ -70,7 +70,7 @@ impl ShortcutModel for Shortcuts {
 		self.set_chord(tab, action, action.default_chord());
 	}
 
-	fn refuse_chord(&self, _tab: usize, _action: Action, chord: &KeyChord) -> Option<String> {
+	fn refuse_chord(&self, _tab: usize, _action: Action, chord: KeyChord) -> Option<String> {
 		(chord.key().to_string() == "Space").then(|| "Space is for scrolling.".to_owned())
 	}
 }

@@ -65,7 +65,7 @@ impl ShortcutModel for Model {
 		self.0[action] = parse(DEFAULTS[action]);
 	}
 
-	fn refuse_chord(&self, _tab: usize, _action: usize, chord: &KeyChord) -> Option<String> {
+	fn refuse_chord(&self, _tab: usize, _action: usize, chord: KeyChord) -> Option<String> {
 		(chord.key().as_char() == Some('Q')).then(|| "Q is taken.".to_owned())
 	}
 }
