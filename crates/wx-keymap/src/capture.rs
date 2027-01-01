@@ -35,9 +35,21 @@ const fn is_reserved(key_code: i32, ctrl: bool, alt: bool) -> bool {
 	}
 }
 
-/// The label of the checkbox for the logo key: Win on Windows, Super elsewhere.
-fn super_key_label() -> String {
-	if cfg!(windows) {
+/// Whether this is macOS, where Cmd and Control are two keys, and Ctrl is Cmd.
+const MAC: bool = cfg!(target_os = "macos");
+
+/// Whether a key event has the physical Control key held, where that isn't the same key as Ctrl.
+///
+/// wxDragon has no `RawControlDown`, but on macOS the raw flags are the event's `modifierFlags`.
+fn raw_control_down(raw_key_flags: Option<u32>) -> bool {
+	const NS_EVENT_MODIFIER_FLAG_CONTROL: u32 = 1 << 18;
+	MAC && raw_key_flags.is_some_and(|flags| flags & NS_EVENT_MODIFIER_FLAG_CONTROL != 0)
+}
+
+/// The label of the checkbox for the logo key, which is what [`KeyChord::to_platform_string`]
+/// calls it: Super on Linux, and Win elsewhere.
+fn logo_key_label() -> String {
+	if cfg!(windows) || MAC {
 		// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Windows logo key in a system-wide shortcut.
 		t("&Win")
 	} else {
@@ -48,9 +60,10 @@ fn super_key_label() -> String {
 
 /// Asks the user for a key combination for `action_name`.
 ///
-/// `allow_win` adds a Win checkbox (Super on Linux, none on macOS, where a Control checkbox stands for the physical Control key), for system-wide hotkeys. It has to be a checkbox: wx key
-/// events don't report the Win key, and Windows takes many Win combinations before the capture
-/// field could see them.
+/// `allow_win` adds a checkbox for the logo key, for system-wide hotkeys: Win on Windows, and Super
+/// on Linux. It has to be a checkbox: wx key events don't report that key, and Windows takes many
+/// Win combinations before the capture field could see them. macOS has no such key, so there the
+/// checkbox only shows for a chord that already has it, from a keymap shared with other platforms.
 ///
 /// The two levels of `Option` are different answers: `None` means the user canceled and
 /// nothing should change, `Some(None)` means they cleared the binding on purpose, and
@@ -80,7 +93,7 @@ pub fn prompt_for_key_chord(
 	let info_label = StaticText::builder(&panel).with_label(&info_text).build();
 	main_sizer.add(&info_label, 0, SizerFlag::Expand | SizerFlag::All, padding);
 	// wx's Ctrl is Cmd on macOS, and Alt is the key Macs label Option.
-	let (ctrl_label, alt_label) = if cfg!(target_os = "macos") {
+	let (ctrl_label, alt_label) = if MAC {
 		(
 			// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Command modifier in the shortcut, on macOS.
 			t("&Cmd"),
@@ -99,25 +112,22 @@ pub fn prompt_for_key_chord(
 	let alt_cb = CheckBox::builder(&panel).with_label(&alt_label).build();
 	// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Shift modifier in the shortcut.
 	let shift_cb = CheckBox::builder(&panel).with_label(&t("&Shift")).build();
-	// macOS has no such key apart from Cmd, which the first checkbox already is.
-	let allow_win = allow_win && !cfg!(target_os = "macos");
-	let win_cb = CheckBox::builder(&panel).with_label(&super_key_label()).build();
+	let allow_win = allow_win && (!MAC || initial.is_some_and(|chord| chord.modifiers().contains(Modifiers::WIN)));
+	let win_cb = CheckBox::builder(&panel).with_label(&logo_key_label()).build();
 	win_cb.show(allow_win);
 	// On macOS, Ctrl above is Cmd, so the key the Mac labels Control is a checkbox of its own.
-	let mac = cfg!(target_os = "macos");
 	// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Control modifier in the shortcut, on macOS.
 	let control_cb = CheckBox::builder(&panel).with_label(&t("Co&ntrol")).build();
-	control_cb.show(mac);
-	// One checkbox stands for both Ctrl and physical Control, since they are the same key off
-	// macOS and the distinction would be noise in the UI. A chord that arrived with physical
+	control_cb.show(MAC);
+	// Off macOS, one checkbox stands for both Ctrl and physical Control, since they are the same key
+	// there and the distinction would be noise in the UI. A chord that arrived with physical
 	// Control keeps what it had until the user touches the checkbox or captures a new key, at which
 	// point it becomes an ordinary Ctrl chord like anything else they could have typed here.
-	let ctrl_kind =
-		Rc::new(Cell::new(if mac { Modifiers::CTRL } else { initial.map_or(Modifiers::CTRL, ctrl_kind_of) }));
+	let ctrl_kind = Rc::new(Cell::new(initial.filter(|_| !MAC).map_or(Modifiers::CTRL, ctrl_kind_of)));
 	if let Some(chord) = initial {
 		let held = |modifiers| chord.modifiers().intersects(modifiers);
-		ctrl_cb.set_value(held(if mac { Modifiers::CTRL } else { Modifiers::CTRL | Modifiers::RAW_CTRL }));
-		control_cb.set_value(mac && held(Modifiers::RAW_CTRL));
+		ctrl_cb.set_value(held(ctrl_kind.get()));
+		control_cb.set_value(MAC && held(Modifiers::RAW_CTRL));
 		alt_cb.set_value(held(Modifiers::ALT));
 		shift_cb.set_value(held(Modifiers::SHIFT));
 		win_cb.set_value(allow_win && held(Modifiers::WIN));
@@ -160,11 +170,12 @@ pub fn prompt_for_key_chord(
 	let chosen_modifiers = {
 		let ctrl_kind = ctrl_kind.clone();
 		move || {
+			// Control comes before Ctrl, which can include it: a modifier that isn't held is removed.
 			Modifiers::NONE
+				.with(Modifiers::RAW_CTRL, control_cb.get_value())
 				.with(ctrl_kind.get(), ctrl_cb.get_value())
 				.with(Modifiers::ALT, alt_cb.get_value())
 				.with(Modifiers::SHIFT, shift_cb.get_value())
-				.with(Modifiers::RAW_CTRL, mac && control_cb.get_value())
 				.with(Modifiers::WIN, win_cb.get_value())
 		}
 	};
@@ -200,12 +211,14 @@ pub fn prompt_for_key_chord(
 	key_text_ctrl.on_key_down(move |event| {
 		if let WindowEventData::Keyboard(ref key_event) = event
 			&& let Some(k) = key_event.get_key_code()
-			&& !is_reserved(k, key_event.control_down(), key_event.alt_down())
+			&& let control_down = raw_control_down(key_event.get_raw_key_flags())
+			&& !is_reserved(k, key_event.control_down() || control_down, key_event.alt_down())
 			&& let Some(key) = wx::capture_key(k).or_else(|| {
 				use_layout_names.then(|| fallback_punctuation_key(k, key_event.get_raw_key_flags())).flatten()
 			}) {
 			ctrl_kind_key.set(Modifiers::CTRL);
 			ctrl_cb.set_value(key_event.control_down());
+			control_cb.set_value(control_down);
 			alt_cb.set_value(key_event.alt_down());
 			shift_cb.set_value(key_event.shift_down());
 			current_key_on_press.set(Some(key));
@@ -300,6 +313,14 @@ mod tests {
 		for key in [WXK_TAB, WXK_ESCAPE] {
 			assert!(is_reserved(key, true, true));
 		}
+	}
+
+	#[test]
+	fn only_macos_has_a_control_key_of_its_own() {
+		// What macOS reports for Control+F and Cmd+F, with the bits for the left-hand keys.
+		assert_eq!(raw_control_down(Some(0x0004_0101)), MAC);
+		assert!(!raw_control_down(Some(0x0010_0108)));
+		assert!(!raw_control_down(None));
 	}
 
 	#[test]
