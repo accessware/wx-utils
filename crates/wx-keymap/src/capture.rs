@@ -35,9 +35,20 @@ const fn is_reserved(key_code: i32, ctrl: bool, alt: bool) -> bool {
 	}
 }
 
+/// The label of the checkbox for the logo key: Win on Windows, Super elsewhere.
+fn super_key_label() -> String {
+	if cfg!(windows) {
+		// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Windows logo key in a system-wide shortcut.
+		t("&Win")
+	} else {
+		// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Super (logo) key in a system-wide shortcut, on Linux.
+		t("S&uper")
+	}
+}
+
 /// Asks the user for a key combination for `action_name`.
 ///
-/// `allow_win` adds a Win checkbox, for system-wide hotkeys. It has to be a checkbox: wx key
+/// `allow_win` adds a Win checkbox (Super on Linux, none on macOS, where a Control checkbox stands for the physical Control key), for system-wide hotkeys. It has to be a checkbox: wx key
 /// events don't report the Win key, and Windows takes many Win combinations before the capture
 /// field could see them.
 ///
@@ -88,17 +99,25 @@ pub fn prompt_for_key_chord(
 	let alt_cb = CheckBox::builder(&panel).with_label(&alt_label).build();
 	// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Shift modifier in the shortcut.
 	let shift_cb = CheckBox::builder(&panel).with_label(&t("&Shift")).build();
-	// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Windows logo key in a system-wide shortcut.
-	let win_cb = CheckBox::builder(&panel).with_label(&t("&Win")).build();
+	// macOS has no such key apart from Cmd, which the first checkbox already is.
+	let allow_win = allow_win && !cfg!(target_os = "macos");
+	let win_cb = CheckBox::builder(&panel).with_label(&super_key_label()).build();
 	win_cb.show(allow_win);
+	// On macOS, Ctrl above is Cmd, so the key the Mac labels Control is a checkbox of its own.
+	let mac = cfg!(target_os = "macos");
+	// TRANSLATORS: Checkbox in the Set Shortcut dialog that includes the Control modifier in the shortcut, on macOS.
+	let control_cb = CheckBox::builder(&panel).with_label(&t("Co&ntrol")).build();
+	control_cb.show(mac);
 	// One checkbox stands for both Ctrl and physical Control, since they are the same key off
 	// macOS and the distinction would be noise in the UI. A chord that arrived with physical
 	// Control keeps what it had until the user touches the checkbox or captures a new key, at which
 	// point it becomes an ordinary Ctrl chord like anything else they could have typed here.
-	let ctrl_kind = Rc::new(Cell::new(initial.map_or(Modifiers::CTRL, ctrl_kind_of)));
+	let ctrl_kind =
+		Rc::new(Cell::new(if mac { Modifiers::CTRL } else { initial.map_or(Modifiers::CTRL, ctrl_kind_of) }));
 	if let Some(chord) = initial {
 		let held = |modifiers| chord.modifiers().intersects(modifiers);
-		ctrl_cb.set_value(held(Modifiers::CTRL | Modifiers::RAW_CTRL));
+		ctrl_cb.set_value(held(if mac { Modifiers::CTRL } else { Modifiers::CTRL | Modifiers::RAW_CTRL }));
+		control_cb.set_value(mac && held(Modifiers::RAW_CTRL));
 		alt_cb.set_value(held(Modifiers::ALT));
 		shift_cb.set_value(held(Modifiers::SHIFT));
 		win_cb.set_value(allow_win && held(Modifiers::WIN));
@@ -108,6 +127,7 @@ pub fn prompt_for_key_chord(
 	mod_sizer.add(&ctrl_cb, 0, SizerFlag::Right, mod_gap);
 	mod_sizer.add(&alt_cb, 0, SizerFlag::Right, mod_gap);
 	mod_sizer.add(&shift_cb, 0, SizerFlag::Right, mod_gap);
+	mod_sizer.add(&control_cb, 0, SizerFlag::Right, mod_gap);
 	mod_sizer.add(&win_cb, 0, SizerFlag::Right, mod_gap);
 	main_sizer.add_sizer(
 		&mod_sizer,
@@ -144,6 +164,7 @@ pub fn prompt_for_key_chord(
 				.with(ctrl_kind.get(), ctrl_cb.get_value())
 				.with(Modifiers::ALT, alt_cb.get_value())
 				.with(Modifiers::SHIFT, shift_cb.get_value())
+				.with(Modifiers::RAW_CTRL, mac && control_cb.get_value())
 				.with(Modifiers::WIN, win_cb.get_value())
 		}
 	};
@@ -205,6 +226,8 @@ pub fn prompt_for_key_chord(
 	alt_cb.on_toggled(move |_| update_preview_alt());
 	let update_preview_shift = update_preview.clone();
 	shift_cb.on_toggled(move |_| update_preview_shift());
+	let update_preview_control = update_preview.clone();
+	control_cb.on_toggled(move |_| update_preview_control());
 	let update_preview_win = update_preview;
 	win_cb.on_toggled(move |_| update_preview_win());
 	// TRANSLATORS: OK button in the Set Shortcut dialog that accepts the captured key combination.

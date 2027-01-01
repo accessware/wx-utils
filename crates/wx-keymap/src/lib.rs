@@ -181,7 +181,7 @@ pub fn prompt_for_shortcuts<M: ShortcutModel + 'static>(parent: &dyn WxWidget, i
 /// would only be in the way.
 ///
 /// `action_name` is what the shortcut does, already translated. A [`TabScope::Global`] `scope`
-/// offers the Win modifier and refuses a chord without Ctrl, Alt, or Win, asking again. There's no
+/// offers the Win modifier (Super on Linux, nothing on macOS) and refuses a chord without Ctrl, Alt, or Win, asking again. There's no
 /// keymap to look in here, so checking for conflicts is up to the app.
 ///
 /// The two levels of `Option` are different answers: `None` means the user canceled and nothing
@@ -215,9 +215,16 @@ const fn takes_a_bare_key(chord: KeyChord, scope: TabScope) -> bool {
 }
 
 fn warn_bare_key(parent: &dyn WxWidget) {
-	// TRANSLATORS: Shown when a system-wide shortcut has no Ctrl, Alt, or Win modifier.
-	let reason =
-		t("A system-wide shortcut needs Ctrl, Alt, or Win, or it would take that key from every other program.");
+	let reason = if cfg!(windows) {
+		// TRANSLATORS: Shown when a system-wide shortcut has no Ctrl, Alt, or Win modifier.
+		t("A system-wide shortcut needs Ctrl, Alt, or Win, or it would take that key from every other program.")
+	} else if cfg!(target_os = "macos") {
+		// TRANSLATORS: Shown when a system-wide shortcut has no Cmd or Option modifier, on macOS.
+		t("A system-wide shortcut needs Cmd or Option, or it would take that key from every other program.")
+	} else {
+		// TRANSLATORS: Shown when a system-wide shortcut has no Ctrl, Alt, or Super modifier, on Linux.
+		t("A system-wide shortcut needs Ctrl, Alt, or Super, or it would take that key from every other program.")
+	};
 	warn_not_allowed(parent, &reason);
 }
 

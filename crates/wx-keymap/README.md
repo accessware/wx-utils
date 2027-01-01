@@ -56,7 +56,7 @@ To change a single shortcut, call `prompt_for_shortcut`, which needs no `Shortcu
 Two shortcuts conflict if they use the same keys and can be active at the same time. `tab_scope` says when each tab's shortcuts are active:
 
 - `TabScope::Mode(n)`: while the app is in mode `n`. Give tabs that only group one keymap the same mode, so a shortcut must be unique across them. Give each input mode a number of its own, so that the same key can mean something different in each.
-- `TabScope::Global`: always, whichever program has focus. These conflict with every other tab. Each one needs Ctrl, Alt, or Win, and the dialog offers a Win check box. To register them, use [patchboard](https://github.com/accessware/patchboard).
+- `TabScope::Global`: always, whichever program has focus. These conflict with every other tab. Each one needs a modifier besides Shift, and the dialog offers a check box for the logo key that's named for the platform: Win on Windows, Super on Linux. macOS has none, since Cmd already is the first check box. To register them, use [patchboard](https://github.com/accessware/patchboard).
 
 When the user sets or resets a shortcut that something else has, the dialog asks whether to reassign it. If the user says no, nothing changes.
 
@@ -74,6 +74,7 @@ To let users press those shortcuts anyway, match them by place. `us_punctuation_
 
 - In the key field, Tab moves to the next control and Escape closes the dialog, so users can't choose them, even with modifiers.
 - The arrow keys move the caret in the key field unless the user also holds Ctrl or Alt. To choose an arrow key with only Win or Shift, or with no modifier, the user presses Ctrl and the arrow key, and then clears the Ctrl check box.
+- On macOS, the Ctrl check box is Cmd, and a separate Control check box stands for the physical Control key. Pressing a key in the key field sets Cmd, Option, and Shift from what the user holds, but not Control, so the user ticks that one themselves.
 - Checking which characters a layout can type works only on Windows. On other platforms, the list marks nothing.
 
 ## Translation
