@@ -21,11 +21,12 @@ impl Action {
 	}
 
 	fn default_chord(self) -> Option<KeyChord> {
-		KeyChord::parse(match self {
+		KeyChord::parse_optional(match self {
 			Self::Open => "Ctrl+O",
 			Self::Find => "Ctrl+F",
 			Self::ShowHide => "Ctrl+Alt+H",
 		})
+		.expect("the chord is valid")
 	}
 }
 
@@ -57,7 +58,7 @@ impl ShortcutModel for Shortcuts {
 	}
 
 	fn chord(&self, _tab: usize, action: Action) -> Option<KeyChord> {
-		self.0.iter().find(|(other, _)| *other == action).and_then(|(_, chord)| chord.clone())
+		self.0.iter().find(|(other, _)| *other == action).and_then(|(_, chord)| *chord)
 	}
 
 	fn set_chord(&mut self, _tab: usize, action: Action, chord: Option<KeyChord>) {
@@ -70,12 +71,12 @@ impl ShortcutModel for Shortcuts {
 	}
 
 	fn refuse_chord(&self, _tab: usize, _action: Action, chord: &KeyChord) -> Option<String> {
-		(chord.key == "Space").then(|| "Space is for scrolling.".to_owned())
+		(chord.key().to_string() == "Space").then(|| "Space is for scrolling.".to_owned())
 	}
 }
 
 fn describe(chord: Option<&KeyChord>) -> String {
-	chord.map_or_else(|| "None".to_owned(), KeyChord::to_display_string)
+	chord.map_or_else(|| "None".to_owned(), |chord| chord.to_platform_string())
 }
 
 fn main() {

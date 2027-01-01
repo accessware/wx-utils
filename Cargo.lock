@@ -579,9 +579,9 @@ dependencies = [
 
 [[package]]
 name = "key-chord"
-version = "0.2.3"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd8438b92c1813527c70d01c71645af9c9c001e1d881c1703aa92e6405a63c40"
+checksum = "329ddee76943422b35ec3e41bee406c84fc318faa956ae72df84ceb68a5af3fa"
 
 [[package]]
 name = "libc"

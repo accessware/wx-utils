@@ -48,6 +48,7 @@ mod capture;
 mod layout;
 
 pub use key_chord::KeyChord;
+use key_chord::Modifiers;
 pub use layout::{display_chord, display_key_name, us_punctuation_at};
 
 /// When a tab's shortcuts are active, which is what decides whether two bindings can collide:
@@ -194,7 +195,7 @@ pub fn prompt_for_shortcut(
 	current: Option<&KeyChord>,
 	scope: TabScope,
 ) -> Option<Option<KeyChord>> {
-	let mut shown = current.cloned();
+	let mut shown = current.copied();
 	loop {
 		let answer =
 			capture::prompt_for_key_chord(parent, action_name, shown.as_ref(), scope == TabScope::Global, false)?;
@@ -211,7 +212,7 @@ pub fn prompt_for_shortcut(
 /// Whether `chord` would take a key from every other program, by being system-wide without a
 /// modifier that sets it apart from typing.
 const fn takes_a_bare_key(chord: &KeyChord, scope: TabScope) -> bool {
-	matches!(scope, TabScope::Global) && !(chord.ctrl || chord.raw_ctrl || chord.alt || chord.win)
+	matches!(scope, TabScope::Global) && chord.modifiers().with(Modifiers::SHIFT, false).is_empty()
 }
 
 fn warn_bare_key(parent: &dyn WxWidget) {
@@ -282,7 +283,7 @@ impl<M: ShortcutModel> Editor<M> {
 				warn_not_allowed(&self.dialog, &reason);
 				return;
 			}
-			let clash = Clash::find(&edited, tab, action, chord.clone());
+			let clash = Clash::find(&edited, tab, action, *chord);
 			if !self.reassign(&mut edited, clash) {
 				return;
 			}
@@ -409,7 +410,7 @@ fn uses_layout_names<M: ShortcutModel>(model: &M, tab: usize) -> bool {
 }
 
 fn format_chord(chord: &KeyChord, use_layout_names: bool) -> String {
-	if use_layout_names { layout::display_chord(chord) } else { chord.to_display_string() }
+	if use_layout_names { layout::display_chord(chord) } else { chord.to_platform_string() }
 }
 
 fn format_list_item<M: ShortcutModel>(model: &M, tab: usize, action: M::Action) -> String {
@@ -464,7 +465,7 @@ impl<A: Copy + Eq> Clash<A> {
 			for other in model.actions(other_tab) {
 				// The same action in another tab of one scope is the same binding, seen from there.
 				if !seen.contains(&(scope, other))
-					&& model.chord(other_tab, other).is_some_and(|taken| taken.conflicts_with(&chord))
+					&& model.chord(other_tab, other).is_some_and(|taken| taken.conflicts_with(chord))
 				{
 					seen.push((scope, other));
 					others.push((other_tab, other));
@@ -524,7 +525,11 @@ mod tests {
 		}
 
 		fn chord(&self, tab: usize, action: u32) -> Option<KeyChord> {
-			self.0[tab].1.iter().find(|(a, _)| *a == action).and_then(|(_, chord)| KeyChord::parse(chord))
+			self.0[tab]
+				.1
+				.iter()
+				.find(|(a, _)| *a == action)
+				.and_then(|(_, chord)| KeyChord::parse_optional(chord).unwrap())
 		}
 
 		fn set_chord(&mut self, tab: usize, action: u32, chord: Option<KeyChord>) {
@@ -549,7 +554,7 @@ mod tests {
 	}
 
 	fn chord(text: &str) -> KeyChord {
-		KeyChord::parse(text).unwrap()
+		text.parse().unwrap()
 	}
 
 	#[test]

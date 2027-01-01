@@ -10,6 +10,9 @@
 
 use std::borrow::Cow;
 
+#[cfg(windows)]
+use key_chord::wx;
+
 use super::KeyChord;
 
 /// The punctuation a US keyboard types without Shift, by the PC scan code of its key.
@@ -100,8 +103,7 @@ pub fn us_punctuation_at(raw_key_flags: u32) -> Option<char> {
 /// can always press it.
 #[cfg(any(windows, test))]
 fn is_us_punctuation(chord: &KeyChord) -> bool {
-	let mut chars = chord.key.chars();
-	matches!((chars.next(), chars.next()), (Some(ch), None) if US_PUNCTUATION.iter().any(|&(_, us)| us == ch))
+	chord.key().as_char().is_some_and(|ch| US_PUNCTUATION.iter().any(|&(_, us)| us == ch))
 }
 
 /// The key name to show on the active keyboard layout for a US punctuation key.
@@ -120,19 +122,20 @@ pub fn display_key_name(key: &str) -> Cow<'_, str> {
 /// keyboard layout puts at that key's place.
 ///
 /// Uses the same rules as [`display_key_name`]; modifiers follow
-/// [`KeyChord::to_display_string`].
+/// [`KeyChord::to_platform_string`].
 #[must_use]
 pub fn display_chord(chord: &KeyChord) -> String {
 	display_chord_with(chord, layout_char)
 }
 
 fn display_chord_with(chord: &KeyChord, layout_char: impl FnMut(char) -> Option<char>) -> String {
-	let displayed = chord.to_display_string();
-	let key_label = key_name_with(&chord.key, layout_char);
-	if key_label == chord.key {
+	let displayed = chord.to_platform_string();
+	let key = chord.key().to_string();
+	let key_label = key_name_with(&key, layout_char);
+	if key_label == key {
 		displayed
 	} else {
-		displayed.strip_suffix(&chord.key).map_or_else(|| displayed.clone(), |prefix| format!("{prefix}{key_label}"))
+		displayed.strip_suffix(&key).map_or_else(|| displayed.clone(), |prefix| format!("{prefix}{key_label}"))
 	}
 }
 
@@ -237,10 +240,7 @@ pub fn is_typable(chord: &KeyChord, by_place: bool) -> bool {
 		let us = us_punctuation_for_scan_code(unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_VSC) })?;
 		Some(us as i32)
 	};
-	OEM_KEYS
-		.into_iter()
-		.filter_map(key_code)
-		.any(|code| chord.matches(code, chord.ctrl || chord.raw_ctrl, chord.alt, chord.shift))
+	OEM_KEYS.into_iter().filter_map(key_code).filter_map(wx::key_from_code).any(|key| key == chord.key())
 }
 
 /// Other platforms report a key by the character it types, so a chord there is never stranded on
@@ -250,10 +250,10 @@ pub const fn is_typable(_chord: &KeyChord, _by_place: bool) -> bool {
 	true
 }
 
+/// Leaves out `*` and `+`, which the numeric keypad types without Shift on any layout.
 #[cfg(windows)]
 fn is_punctuation(chord: &KeyChord) -> bool {
-	let mut chars = chord.key.chars();
-	matches!((chars.next(), chars.next()), (Some(ch), None) if !ch.is_ascii_alphanumeric() && ch != ' ')
+	chord.key().as_char().is_some_and(|ch| !ch.is_ascii_alphanumeric() && !matches!(ch, '*' | '+'))
 }
 
 #[cfg(test)]
@@ -305,31 +305,38 @@ mod tests {
 	#[cfg(windows)]
 	#[test]
 	fn letters_and_named_keys_are_never_checked() {
-		assert!(is_typable(&KeyChord::new(true, false, false, "Q"), false));
-		assert!(is_typable(&KeyChord::new(true, false, false, "F5"), false));
-		assert!(is_typable(&KeyChord::new(false, false, false, "Space"), false));
+		assert!(is_typable(&KeyChord::new("Q").ctrl(), false));
+		assert!(is_typable(&KeyChord::new("F5").ctrl(), false));
+		assert!(is_typable(&KeyChord::new("Space"), false));
 	}
 
 	#[cfg(windows)]
 	#[test]
 	fn a_comma_is_on_the_keyboard() {
-		assert!(is_typable(&KeyChord::new(true, false, false, ","), false));
+		assert!(is_typable(&KeyChord::new(",").ctrl(), false));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn the_keypads_times_and_plus_are_on_the_keyboard() {
+		assert!(is_typable(&KeyChord::new("*").ctrl(), false));
+		assert!(is_typable(&KeyChord::new("+").ctrl(), false));
 	}
 
 	/// A US layout, which these tests assume, types `:` only with Shift, as a Finnish one does `;`.
 	#[cfg(windows)]
 	#[test]
 	fn a_character_behind_shift_is_not() {
-		assert!(!is_typable(&KeyChord::new(true, false, false, ":"), false));
-		assert!(!is_typable(&KeyChord::new(true, false, false, ":"), true), "no US key types : without Shift");
+		assert!(!is_typable(&KeyChord::new(":").ctrl(), false));
+		assert!(!is_typable(&KeyChord::new(":").ctrl(), true), "no US key types : without Shift");
 	}
 
 	#[test]
 	fn us_punctuation_is_always_there_when_matched_by_place() {
-		assert!(is_us_punctuation(&KeyChord::new(true, false, false, ";")));
-		assert!(is_us_punctuation(&KeyChord::new(false, false, true, ",")));
-		assert!(!is_us_punctuation(&KeyChord::new(true, false, false, ":")));
-		assert!(!is_us_punctuation(&KeyChord::new(true, false, false, "F5")));
+		assert!(is_us_punctuation(&KeyChord::new(";").ctrl()));
+		assert!(is_us_punctuation(&KeyChord::new(",").shift()));
+		assert!(!is_us_punctuation(&KeyChord::new(":").ctrl()));
+		assert!(!is_us_punctuation(&KeyChord::new("F5").ctrl()));
 	}
 
 	#[test]
@@ -348,9 +355,9 @@ mod tests {
 		assert_eq!(key_name_with("=", german), "´");
 		assert_eq!(key_name_with("\\", german), "#");
 		let ctrl_a_umlaut = if cfg!(target_os = "macos") { "Cmd+Ä" } else { "Ctrl+Ä" };
-		assert_eq!(display_chord_with(&KeyChord::new(true, false, false, "'"), german), ctrl_a_umlaut);
-		assert_eq!(display_chord_with(&KeyChord::new(false, false, true, ";"), german), "Shift+Ö");
-		assert_eq!(display_chord_with(&KeyChord::new(false, false, false, "'"), german), "Ä");
+		assert_eq!(display_chord_with(&KeyChord::new("'").ctrl(), german), ctrl_a_umlaut);
+		assert_eq!(display_chord_with(&KeyChord::new(";").shift(), german), "Shift+Ö");
+		assert_eq!(display_chord_with(&KeyChord::new("'"), german), "Ä");
 		// On French AZERTY, M at the US `;` position matches directly rather than as `;`.
 		assert_eq!(key_name_with(";", |_| Some('M')), ";");
 		assert_eq!(key_name_with("`", |_| Some('0')), "`");

@@ -2,6 +2,16 @@
 
 Each crate in this repository has its own version, so each release is listed by crate.
 
+## wx-keymap (unreleased)
+
+### Changed
+
+- `KeyChord` is from key-chord 0.3, which has a new API. For example, `KeyChord::new(true, false, true, "O")` is now `KeyChord::new("O").ctrl().shift()`, and `to_display_string` is now `to_platform_string`. An app that uses key-chord itself, or patchboard, has to update them at the same time.
+
+### Added
+
+- The user can choose `*` and `+` on the numeric keypad.
+
 ## wx-utils 0.6.0
 
 wx-utils is now about windows and dialogs. Tasks and keyboard shortcuts are in crates of their own, and system-wide hotkeys are in a repository of their own. To move an app from 0.5, see [Move from wx-utils 0.5 to 0.6](#move-from-wx-utils-05-to-06).

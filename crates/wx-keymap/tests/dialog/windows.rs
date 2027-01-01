@@ -30,6 +30,10 @@ const DEFAULTS: [&str; 3] = ["Ctrl+O", "Ctrl+B", "Ctrl+Alt+S"];
 #[derive(Clone)]
 struct Model([Option<KeyChord>; 3]);
 
+fn parse(chord: &str) -> Option<KeyChord> {
+	KeyChord::parse_optional(chord).expect("the chord is valid")
+}
+
 impl ShortcutModel for Model {
 	type Action = usize;
 
@@ -50,7 +54,7 @@ impl ShortcutModel for Model {
 	}
 
 	fn chord(&self, _tab: usize, action: usize) -> Option<KeyChord> {
-		self.0[action].clone()
+		self.0[action]
 	}
 
 	fn set_chord(&mut self, _tab: usize, action: usize, chord: Option<KeyChord>) {
@@ -58,11 +62,11 @@ impl ShortcutModel for Model {
 	}
 
 	fn reset_action(&mut self, _tab: usize, action: usize) {
-		self.0[action] = KeyChord::parse(DEFAULTS[action]);
+		self.0[action] = parse(DEFAULTS[action]);
 	}
 
 	fn refuse_chord(&self, _tab: usize, _action: usize, chord: &KeyChord) -> Option<String> {
-		(chord.key == "Q").then(|| "Q is taken.".to_owned())
+		(chord.key().as_char() == Some('Q')).then(|| "Q is taken.".to_owned())
 	}
 }
 
@@ -82,7 +86,7 @@ pub fn run() {
 		wxdragon::call_after(Box::new(|| {}));
 		let timer = Timer::new(&frame);
 		timer.on_tick(move |_| {
-			let initial = Model(DEFAULTS.map(KeyChord::parse));
+			let initial = Model(DEFAULTS.map(parse));
 			*result_in_loop.borrow_mut() = prompt_for_shortcuts(&frame, &initial);
 			frame.destroy();
 			app.exit_main_loop();
@@ -93,7 +97,7 @@ pub fn run() {
 	.expect("wxWidgets should start");
 	user.join().unwrap();
 	let edited = result.take().expect("OK gives the edited model back");
-	assert_eq!(edited.0, ["Ctrl+O", "none", "Ctrl+Alt+S"].map(KeyChord::parse));
+	assert_eq!(edited.0, ["Ctrl+O", "none", "Ctrl+Alt+S"].map(parse));
 	println!("dialog tests passed");
 }
 
