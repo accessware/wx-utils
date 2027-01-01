@@ -32,7 +32,8 @@
 //! An app with a single shortcut to change can call [`prompt_for_shortcut`] instead, which needs no
 //! model.
 //!
-//! The arrow keys, Tab, and Escape can't be chosen, even with modifiers, since they work the dialog.
+//! Tab and Escape can't be chosen, even with modifiers, since they work the dialog. The arrow keys
+//! can be pressed with Ctrl or Alt. Without either, they move around the key field.
 //!
 //! This only edits [`TabScope::Global`] shortcuts. Registering them with the system is for another
 //! crate, such as patchboard.

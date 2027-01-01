@@ -51,6 +51,7 @@ The first release, from the `shortcuts` module of wx-utils 0.5.5. These are the 
 ### Added
 
 - `ShortcutModel::refuse_chord`, for an app that doesn't allow some shortcuts.
+- The user can choose the arrow keys, by pressing them with Ctrl or Alt.
 
 ### Changed
 
@@ -61,7 +62,7 @@ The first release, from the `shortcuts` module of wx-utils 0.5.5. These are the 
 - Reset to Default and Reset All to Defaults could give two actions the same shortcut. They now ask, as Set Shortcut does.
 - When a system-wide shortcut conflicted with shortcuts in several modes, only the first one was found.
 - Saying no to a conflict after agreeing to another now leaves every shortcut as it was.
-- In the key field, some arrow keys on the numeric keypad were taken as shortcuts, and Page Up and End weren't.
+- In the key field, some arrow keys on the numeric keypad were taken as shortcuts without a modifier, and Page Up and End weren't.
 
 ## Move from wx-utils 0.5 to 0.6
 

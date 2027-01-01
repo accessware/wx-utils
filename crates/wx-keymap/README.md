@@ -72,7 +72,8 @@ To let users press those shortcuts anyway, match them by place. `us_punctuation_
 
 ## Limitations
 
-- Users can't choose the arrow keys, Tab, or Escape, even with modifiers. In the key field, they move the caret, move to the next control, and close the dialog.
+- In the key field, Tab moves to the next control and Escape closes the dialog, so users can't choose them, even with modifiers.
+- The arrow keys move the caret in the key field unless the user also holds Ctrl or Alt. To choose an arrow key with only Win or Shift, or with no modifier, the user presses Ctrl and the arrow key, and then clears the Ctrl check box.
 - Checking which characters a layout can type works only on Windows. On other platforms, the list marks nothing.
 
 ## Translation
