@@ -23,23 +23,19 @@ use super::{KeyChord, layout};
 /// with a stock wx ID, and private to this dialog, so it cannot collide with an app's own.
 const ID_CLEAR_SHORTCUT: i32 = 10099;
 
-/// Key codes the capture field must let through rather than record.
+/// Whether the capture field must let a key through rather than record it.
 ///
-/// Tab and Escape keep the dialog operable by keyboard, and the arrow keys, the numeric keypad's
-/// included, keep a screen reader's own navigation working. Anything else the user presses is a
-/// shortcut they meant.
-const RESERVED_KEYS: [i32; 10] = [
-	WXK_TAB,
-	WXK_ESCAPE,
-	WXK_LEFT,
-	WXK_UP,
-	WXK_RIGHT,
-	WXK_DOWN,
-	WXK_NUMPAD_LEFT,
-	WXK_NUMPAD_UP,
-	WXK_NUMPAD_RIGHT,
-	WXK_NUMPAD_DOWN,
-];
+/// Tab and Escape keep the dialog operable by keyboard, and the arrow keys on their own or with
+/// Shift, the numeric keypad's included, keep a screen reader's own navigation working. Anything
+/// else the user presses is a shortcut they meant.
+const fn is_reserved(key_code: i32, ctrl: bool, alt: bool) -> bool {
+	match key_code {
+		WXK_TAB | WXK_ESCAPE => true,
+		WXK_LEFT | WXK_UP | WXK_RIGHT | WXK_DOWN | WXK_NUMPAD_LEFT | WXK_NUMPAD_UP | WXK_NUMPAD_RIGHT
+		| WXK_NUMPAD_DOWN => !ctrl && !alt,
+		_ => false,
+	}
+}
 
 /// Asks the user for a key combination for `action_name`.
 ///
@@ -183,7 +179,7 @@ pub fn prompt_for_key_chord(
 	key_text_ctrl.on_key_down(move |event| {
 		if let WindowEventData::Keyboard(ref key_event) = event
 			&& let Some(k) = key_event.get_key_code()
-			&& !RESERVED_KEYS.contains(&k)
+			&& !is_reserved(k, key_event.control_down(), key_event.alt_down())
 			&& let Some(parsed) =
 				KeyChord::from_key_code(k, key_event.control_down(), key_event.alt_down(), key_event.shift_down())
 					.or_else(|| {
@@ -286,10 +282,27 @@ fn fallback_punctuation_chord(
 	Some(KeyChord::new(ctrl, alt, shift, us.to_string()))
 }
 
-#[cfg(all(windows, test))]
+#[cfg(test)]
 mod tests {
 	use super::*;
 
+	#[test]
+	fn arrow_keys_need_ctrl_or_alt_to_be_a_shortcut() {
+		for arrow in [WXK_UP, WXK_NUMPAD_LEFT] {
+			assert!(is_reserved(arrow, false, false));
+			assert!(!is_reserved(arrow, true, false));
+			assert!(!is_reserved(arrow, false, true));
+		}
+	}
+
+	#[test]
+	fn tab_and_escape_always_work_the_dialog() {
+		for key in [WXK_TAB, WXK_ESCAPE] {
+			assert!(is_reserved(key, true, true));
+		}
+	}
+
+	#[cfg(windows)]
 	#[test]
 	fn captures_layout_punctuation_by_us_place() {
 		let scan_semicolon = 1 | (0x27 << 16);

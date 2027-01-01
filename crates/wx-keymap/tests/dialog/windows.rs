@@ -9,11 +9,12 @@ use std::{
 use windows::{
 	Win32::{
 		Foundation::{HWND, LPARAM, WPARAM},
+		System::Threading::{AttachThreadInput, GetCurrentThreadId},
 		UI::{
-			Input::KeyboardAndMouse::{VK_LEFT, VK_PRIOR},
+			Input::KeyboardAndMouse::{SetKeyboardState, VK_CONTROL, VK_LEFT, VK_PRIOR, VK_UP},
 			WindowsAndMessaging::{
-				BM_CLICK, FindWindowExW, FindWindowW, IsWindow, IsWindowVisible, LB_GETCOUNT, LB_GETTEXT, LB_SETCURSEL,
-				PostMessageW, SendMessageW, WM_GETTEXT, WM_KEYDOWN,
+				BM_CLICK, FindWindowExW, FindWindowW, GetWindowThreadProcessId, IsWindow, IsWindowVisible, LB_GETCOUNT,
+				LB_GETTEXT, LB_SETCURSEL, PostMessageW, SendMessageW, WM_GETTEXT, WM_KEYDOWN,
 			},
 		},
 	},
@@ -119,6 +120,11 @@ fn act_as_the_user() {
 	assert_eq!(field.text(), "B");
 	field.press(VK_PRIOR.0, false);
 	wait_for("PageUp to be captured", || field.text() == "PageUp");
+	// With Ctrl, an arrow key is a shortcut too.
+	field.press_with_ctrl(VK_UP.0);
+	wait_for("Ctrl+Up to be captured", || capture.descendant("Static", Some("Detected: Ctrl+Up")).is_some());
+	capture.click("&Ctrl");
+	wait_for("Ctrl to be cleared", || capture.descendant("Static", Some("Detected: Up")).is_some());
 	// Taking Open's shortcut asks first.
 	field.press('O' as u16, false);
 	wait_for("O to be captured", || field.text() == "O");
@@ -204,6 +210,21 @@ impl Control {
 		let flags = 1 | (isize::from(extended) << 24);
 		unsafe { PostMessageW(Some(self.0), WM_KEYDOWN, WPARAM(usize::from(key)), LPARAM(flags)) }.unwrap();
 		thread::sleep(Duration::from_millis(100));
+	}
+
+	/// Like [`press`](Self::press), with the window's own thread taking Ctrl to be down, and nothing else on the desktop.
+	fn press_with_ctrl(self, key: u16) {
+		let (this, ui) = unsafe { (GetCurrentThreadId(), GetWindowThreadProcessId(self.0, None)) };
+		let set_ctrl = |state| {
+			let mut keys = [0; 256];
+			keys[usize::from(VK_CONTROL.0)] = state;
+			unsafe { SetKeyboardState(&keys) }.unwrap();
+		};
+		unsafe { AttachThreadInput(this, ui, true) }.unwrap();
+		set_ctrl(0x80);
+		self.press(key, true);
+		set_ctrl(0);
+		unsafe { AttachThreadInput(this, ui, false) }.unwrap();
 	}
 
 	fn text(self) -> String {
