@@ -3,6 +3,7 @@
 use std::{cell::Cell, rc::Rc};
 
 use key_chord::{Key, Modifiers, wx};
+use live_region::LiveRegion;
 use patois::t;
 use wx_utils::{DestroyOnDrop, build_ok_cancel_buttons_on, dialog_padding};
 use wxdragon::{
@@ -60,12 +61,9 @@ pub fn prompt_for_key_chord(
 	let padding = dialog_padding(&dialog);
 	let panel = Panel::builder(&dialog).build();
 	let main_sizer = BoxSizer::builder(Orientation::Vertical).build();
-	// A zero-sized hidden label, present only to carry screen reader announcements: updating a
-	// visible StaticText's text is silent to assistive tech, so the detected chord would never
-	// be spoken as the user types it.
-	let live_region_label = StaticText::builder(&panel).with_label("").with_size(Size::new(0, 0)).build();
-	live_region_label.show(false);
-	let _ = live_region::set_live_region(&live_region_label);
+	// Updating a visible StaticText's text is silent to assistive tech, so without this the
+	// detected chord would never be spoken as the user types it.
+	let live_region = LiveRegion::new(&panel);
 	// TRANSLATORS: Instruction text in the Set Shortcut dialog. The {} placeholder is replaced with the action's display name.
 	let info_text = t("Configure shortcut for {}:").replace("{}", action_name);
 	let info_label = StaticText::builder(&panel).with_label(&info_text).build();
@@ -172,7 +170,7 @@ pub fn prompt_for_key_chord(
 		// TRANSLATORS: Accessibility announcement in the Set Shortcut dialog spoken when no key combination has been captured yet
 		let announce_text =
 			current_shortcut_text().map_or_else(|| t("No key detected"), |s| t("Detected: {}").replace("{}", &s));
-		live_region::announce(live_region_label, &announce_text);
+		live_region.announce(&announce_text);
 	};
 	let update_preview = Rc::new(update_preview);
 	let update_preview_key = update_preview.clone();

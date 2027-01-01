@@ -14,7 +14,7 @@ translatable = true
 
 [dependencies]
 key-chord.workspace = true
-live-region = "0.3.4"
+live-region = "0.4.0"
 patois.workspace = true
 wx-utils.workspace = true
 wxdragon.workspace = true
