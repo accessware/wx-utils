@@ -24,7 +24,8 @@ use wx_keymap::{KeyChord, ShortcutModel, TabScope, prompt_for_shortcuts};
 use wxdragon::prelude::*;
 
 const NAMES: [&str; 3] = ["Open", "Bookmark", "Show"];
-const DEFAULTS: [&str; 3] = ["Ctrl+O", "Ctrl+B", "Ctrl+Alt+S"];
+/// Open has the other kind of Ctrl, which Windows shows as the same one.
+const DEFAULTS: [&str; 3] = ["RawCtrl+O", "Ctrl+B", "Ctrl+Alt+S"];
 
 /// Open and Bookmark in the window, and Show system-wide.
 #[derive(Clone)]
@@ -97,7 +98,7 @@ pub fn run() {
 	.expect("wxWidgets should start");
 	user.join().unwrap();
 	let edited = result.take().expect("OK gives the edited model back");
-	assert_eq!(edited.0, ["Ctrl+O", "none", "Ctrl+Alt+S"].map(parse));
+	assert_eq!(edited.0, ["RawCtrl+O", "none", "Ctrl+Alt+S"].map(parse));
 	println!("dialog tests passed");
 }
 
@@ -147,6 +148,13 @@ fn act_as_the_user() {
 		conflict.wait_until_closed();
 		wait_for("the reset", || dialog.rows() == rows);
 	}
+
+	// OK without a change keeps the kind of Ctrl that the shortcut has.
+	dialog.click("&Set Shortcut...");
+	let capture = window("Set Shortcut for Open");
+	assert!(capture.descendant("Static", Some("Detected: Ctrl+O")).is_some());
+	capture.click("OK");
+	capture.wait_until_closed();
 	dialog.click("OK");
 }
 

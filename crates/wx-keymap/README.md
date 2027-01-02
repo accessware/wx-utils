@@ -51,12 +51,16 @@ if let Some(updated) = prompt_for_shortcuts(&frame, &shortcuts) {
 
 To change a single shortcut, call `prompt_for_shortcut`, which needs no `ShortcutModel`. To try both dialogs, run `cargo run --example shortcuts`.
 
+## Ctrl on macOS
+
+On macOS, `Ctrl` in a chord is Cmd, and `RawCtrl` is the Control key. The dialog has a check box for each, so the user can choose either or both. wxDragon's `control_down()` is Cmd there, so to match a shortcut with Control, also give `KeyChord::matches` the modifier `Modifiers::RAW_CTRL` if `get_raw_key_flags()` has the bit `1 << 18`.
+
 ## Conflicts
 
 Two shortcuts conflict if they use the same keys and can be active at the same time. `tab_scope` says when each tab's shortcuts are active:
 
 - `TabScope::Mode(n)`: while the app is in mode `n`. Give tabs that only group one keymap the same mode, so a shortcut must be unique across them. Give each input mode a number of its own, so that the same key can mean something different in each.
-- `TabScope::Global`: always, whichever program has focus. These conflict with every other tab. Each one needs Ctrl, Alt, or Win, and the dialog offers a Win check box. To register them, use [patchboard](https://github.com/accessware/patchboard).
+- `TabScope::Global`: always, whichever program has focus. These conflict with every other tab. Each one needs a modifier besides Shift, and on Windows and Linux the dialog offers a check box for the Windows key, which it calls Super on Linux. To register them, use [patchboard](https://github.com/accessware/patchboard).
 
 When the user sets or resets a shortcut that something else has, the dialog asks whether to reassign it. If the user says no, nothing changes.
 
