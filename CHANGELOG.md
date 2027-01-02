@@ -2,22 +2,17 @@
 
 Each crate in this repository has its own version, so each release is listed by crate.
 
-## wx-keymap (unreleased)
+## wx-keymap 0.2.1
 
 ### Changed
 
 - On Linux, the Set Shortcut dialog's Win check box is now Super, and shortcuts are shown with that name. On macOS, the check box only shows for a shortcut that already has Win.
 - The message about a system-wide shortcut without a modifier names the platform's own modifiers.
+- The Set Shortcut dialog announces through live-region 0.4.
 
 ### Added
 
 - On macOS, the Set Shortcut dialog has a Control check box, and the key field recognizes Control.
-
-## wx-keymap 0.2.1
-
-### Changed
-
-- The Set Shortcut dialog announces through live-region 0.4.
 
 ## wx-keymap 0.2.0
 
