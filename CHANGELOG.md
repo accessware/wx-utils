@@ -8,7 +8,6 @@ Each crate in this repository has its own version, so each release is listed by 
 
 - On Linux, the Set Shortcut dialog's Win check box is now Super, and shortcuts are shown with that name. On macOS, the check box only shows for a shortcut that already has Win.
 - The message about a system-wide shortcut without a modifier names the platform's own modifiers.
-- The Set Shortcut dialog announces through live-region 0.4.
 
 ### Added
 
